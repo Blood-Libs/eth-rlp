@@ -1,0 +1,24 @@
+/// Pure Blood Ethereum Yellow Paper Appendix B RLP (Recursive Length Prefix) codec:
+/// - Strict Canonical Primitives & Big Integers (`header.blood`, `@derive(Copy)` zero-alloc):
+///   `RlpError`, `RlpHeader`, `decode_header` enforcing all 5 canonical rules
+///   (single byte `[0x00..=0x7F]`, short string `[0x80..=0xB7]` rejecting `0x81 <0x80`,
+///   long string `[0xB8..=0xBF]` and long list `[0xF8..=0xFF]` rejecting leading zero
+///   and payload length `< 56`, short list `[0xC0..=0xF7]`), `header_length`,
+///   `length_of_length`, `encode_header_into`, `U128`, `U256`, and `encoded_len_*` helpers.
+/// - Zero-Alloc Streaming Reader & Validator (`reader.blood`, `@derive(Copy)`):
+///   `RlpReader` (`read_bool`, `read_u8..u64`, `read_u128`, `read_u256`, `read_bytes_view`,
+///   `read_fixed_20`, `read_fixed_32`, `read_str_view` with SIMD UTF-8 validation,
+///   `read_str`, `enter_list`, `next_raw_item`, `skip_item`, `is_empty`, `finish`,
+///   `expect_end`), `RlpListIter`, iterative zero-alloc `validate_rlp`, and `RlpValue` DOM.
+/// - Zero-Alloc & Growable Writers (`writer.blood`):
+///   `SliceRlpWriter` (`mut [u8]`, 0 heap allocations) and growable `RlpWriter`
+///   (`std.bytes.Bytes`) for all primitives, fixed 20/32-byte Ethereum addresses/hashes,
+///   lists, raw items, and `RlpValue` DOM trees.
+/// Zero capabilities (`caps: []`), zero `unsafe`, zero external dependencies,
+/// freestanding `wasm32-unknown-unknown` compatible.
+Package {
+    name: "eth_rlp"
+    version: "0.1.0"
+    src: "."
+    caps: []
+}

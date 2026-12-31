@@ -1,0 +1,603 @@
+/// Ethereum Yellow Paper Appendix B RLP constants, error taxonomy (`RlpError`),
+/// canonical header codec (`RlpHeader`, `decode_header`, `encode_header_into`,
+/// `header_length`, `length_of_length`), canonical `U128` / `U256` types, and
+/// exact encoded-length helpers (`encoded_len_*`).
+///
+/// All items in this module are `@derive(Copy)` and perform zero heap allocations.
+namespace eth_rlp
+
+// ---------------------------------------------------------------------------
+// RLP Wire Prefix Constants (Ethereum Yellow Paper Appendix B)
+// ---------------------------------------------------------------------------
+
+/// RLP prefix byte for an empty byte string (`0x80`) and base for short strings (`0..=55`).
+pub const EMPTY_STRING_CODE: u8 = 0x80u8
+
+/// Maximum prefix byte for a short byte string (`0xB7` = `0x80 + 55`).
+pub const SHORT_STRING_MAX: u8 = 0xB7u8
+
+/// Base prefix subtracted from long-string tags `[0xB8..=0xBF]` to obtain length-of-length (`1..=8`).
+pub const LONG_STRING_BASE: u8 = 0xB7u8
+
+/// Minimum prefix byte for a long byte string (`0xB8`, length-of-length = `1`).
+pub const LONG_STRING_MIN: u8 = 0xB8u8
+
+/// Maximum prefix byte for a long byte string (`0xBF`, length-of-length = `8`).
+pub const LONG_STRING_MAX: u8 = 0xBFu8
+
+/// RLP prefix byte for an empty list (`0xC0`) and base for short lists (`0..=55`).
+pub const EMPTY_LIST_CODE: u8 = 0xC0u8
+
+/// Maximum prefix byte for a short list (`0xF7` = `0xC0 + 55`).
+pub const SHORT_LIST_MAX: u8 = 0xF7u8
+
+/// Base prefix subtracted from long-list tags `[0xF8..=0xFF]` to obtain length-of-length (`1..=8`).
+pub const LONG_LIST_BASE: u8 = 0xF7u8
+
+/// Minimum prefix byte for a long list (`0xF8`, length-of-length = `1`).
+pub const LONG_LIST_MIN: u8 = 0xF8u8
+
+/// Maximum payload length encoded in a single-byte short header (`55`).
+pub const SHORT_MAX_LEN: u64 = 55u64
+
+/// Default maximum nesting depth enforced by `validate_rlp` and `RlpValue.decode`.
+pub const DEFAULT_MAX_DEPTH: u64 = 64u64
+
+/// Hard stack frame cap supported by iterative zero-alloc `validate_rlp`.
+pub const VALIDATE_STACK_CAP: u64 = 256u64
+
+/// Custom error code: boolean payload was neither `0x80` (`false`) nor `0x01` (`true`).
+pub const CUSTOM_INVALID_BOOL: u32 = 1u32
+
+/// Custom error code: string payload was not valid UTF-8.
+pub const CUSTOM_INVALID_UTF8: u32 = 2u32
+
+/// Custom error code: decoded length exceeds platform bounds.
+pub const CUSTOM_INPUT_TOO_BIG: u32 = 3u32
+
+/// Custom error code: non-zero integer decoded as zero.
+pub const CUSTOM_NON_ZERO_INT: u32 = 4u32
+
+// ---------------------------------------------------------------------------
+// RlpError (`@derive(Copy, Eq, Show)` — Zero Heap Allocations)
+// ---------------------------------------------------------------------------
+
+/// Strict canonical RLP decode, validation, and slice-write error taxonomy,
+/// matching `alloy-rlp 0.3.17` plus bounded-depth and buffer-capacity errors.
+@derive(Copy, Eq, Show)
+pub enum RlpError {
+    /// Decoded big-endian integer exceeded the destination bit width.
+    Overflow
+    /// Disallowed leading zero byte in a multi-byte length prefix or unsigned integer.
+    LeadingZero
+    /// Input buffer ended before the declared header or payload bytes were available.
+    InputTooShort
+    /// Single byte `< 0x80` was non-canonically encoded with prefix `0x81`.
+    NonCanonicalSingleByte
+    /// Long-form length prefix (`0xB8..=0xBF` or `0xF8..=0xFF`) encoded a length `< 56`.
+    NonCanonicalSize
+    /// Payload or remaining input did not match the expected exact byte length.
+    UnexpectedLength
+    /// Expected an RLP list, but encountered an RLP byte string.
+    UnexpectedString
+    /// Expected an RLP byte string, but encountered an RLP list.
+    UnexpectedList
+    /// List payload bytes consumed did not equal the declared list payload length.
+    ListLengthMismatch { pub expected: u64, pub got: u64 }
+    /// Domain-specific validation error identified by a stable numeric code (`CUSTOM_*`).
+    Custom { pub code: u32 }
+    /// Nested RLP list depth exceeded the configured `max_depth` limit.
+    MaxDepthExceeded { pub max_depth: u64 }
+    /// Caller-provided destination buffer did not have enough remaining capacity.
+    BufferTooSmall { pub needed: u64, pub available: u64 }
+}
+
+// ---------------------------------------------------------------------------
+// RlpHeader (Canonical Yellow Paper Appendix B Header)
+// ---------------------------------------------------------------------------
+
+/// Decoded header of a single RLP item (byte string or list).
+@derive(Copy, Eq, Show)
+pub struct RlpHeader {
+    /// `true` if the item is an RLP list (`0xC0..=0xFF`), `false` for a byte string (`0x00..=0xBF`).
+    pub list: bool,
+    /// Exact payload length in bytes following the header prefix (for `[0x00..=0x7F]`, `1`).
+    pub payload_length: u64,
+}
+
+/// Construct an `RlpHeader` for a byte string of `payload_length` bytes.
+@inline(always)
+pub fn RlpHeader.bytes(payload_length: u64) -> RlpHeader {
+    RlpHeader { list: false, payload_length }
+}
+
+/// Construct an `RlpHeader` for a list whose concatenated item bytes have length `payload_length`.
+@inline(always)
+pub fn RlpHeader.list_of(payload_length: u64) -> RlpHeader {
+    RlpHeader { list: true, payload_length }
+}
+
+/// Number of minimal big-endian bytes required to represent `n` (`0` for `n == 0`, `1..=8` otherwise).
+@inline(always)
+pub fn be_u64_len(n: u64) -> u64 {
+    if n == 0u64 {
+        0u64
+    } else {
+        8u64 - (n.leading_zeros() >> 3u64)
+    }
+}
+
+/// Byte length of the RLP length prefix for an item with `payload_length` bytes
+/// (excluding the single-byte self-encoding rule `[0x00..=0x7F]`).
+///
+/// Matches `alloy_rlp::length_of_length`:
+/// - `payload_length < 56` -> `1`
+/// - `payload_length >= 56` -> `1 + be_u64_len(payload_length)` (`2..=9`)
+@inline(always)
+pub fn length_of_length(payload_length: u64) -> u64 {
+    if payload_length < 56u64 {
+        1u64
+    } else {
+        1u64 + (8u64 - (payload_length.leading_zeros() >> 3u64))
+    }
+}
+
+/// Exact header byte length for an RLP item, accounting for Rule 1 single-byte self-encoding:
+/// - `!is_list && payload_len == 1 && first_byte < 0x80` -> `0` (byte encodes as itself)
+/// - otherwise -> `length_of_length(payload_len)` (`1..=9`).
+@inline(always)
+pub fn header_length(payload_len: u64, first_byte: u8, is_list: bool) -> u64 {
+    if !is_list && payload_len == 1u64 && first_byte < EMPTY_STRING_CODE {
+        0u64
+    } else {
+        length_of_length(payload_len)
+    }
+}
+
+/// Byte length of the encoded `RlpHeader` itself (`1..=9`).
+@inline(always)
+pub fn RlpHeader.length(h: RlpHeader) -> u64 {
+    length_of_length(h.payload_length)
+}
+
+/// Total encoded length (`header.length() + header.payload_length`).
+@inline(always)
+pub fn RlpHeader.length_with_payload(h: RlpHeader) -> u64 {
+    length_of_length(h.payload_length) + h.payload_length
+}
+
+/// Recover a list's `payload_length` from its total encoded length `total_len`
+/// (`total_len == payload_length + length_of_length(payload_length)`).
+///
+/// Mirrors `alloy-rlp`'s `payload_length_from_length`.
+@inline(always)
+pub fn payload_length_from_length(total_len: u64) -> u64 fails { RlpError } {
+    if total_len == 0u64 {
+        fail .UnexpectedLength
+    }
+    let hdr_len: u64 = length_of_length(total_len - 1u64)
+    if total_len < hdr_len {
+        fail .UnexpectedLength
+    }
+    let plen: u64 = total_len - hdr_len
+    if length_of_length(plen) == hdr_len {
+        plen
+    } else {
+        plen + 1u64
+    }
+}
+
+/// Decode a strict canonical RLP header from `buf` starting at `pos`, advancing `pos`
+/// to the first byte of the item's payload.
+///
+/// Enforces all 5 Ethereum Yellow Paper Appendix B rules:
+/// 1. `[0x00..=0x7F]`: single-byte string (`pos` stays at the byte, `payload_length = 1`).
+/// 2. `[0x80..=0xB7]`: short string (`0..=55`); rejects `len == 1 && payload[0] < 0x80`
+///    with `NonCanonicalSingleByte`.
+/// 3. `[0xB8..=0xBF]`: long string (`len_of_len = b - 0xB7`); rejects leading zero length
+///    byte (`LeadingZero`) and `payload_length < 56` (`NonCanonicalSize`).
+/// 4. `[0xC0..=0xF7]`: short list (`0..=55`).
+/// 5. `[0xF8..=0xFF]`: long list (`len_of_len = b - 0xF7`); rejects leading zero length
+///    byte (`LeadingZero`) and `payload_length < 56` (`NonCanonicalSize`).
+///
+/// Also verifies that `buf.len() - pos >= payload_length` (failing `InputTooShort` otherwise).
+@inline(always)
+pub fn decode_header(buf: [u8], mut pos: u64) -> RlpHeader fails { RlpError } {
+    let n: u64 = buf.len()
+    if pos >= n {
+        fail .InputTooShort
+    }
+    let b: u8 = buf[pos]
+
+    // Rule 1: [0x00..=0x7F] single-byte string (header_len = 0, payload_len = 1)
+    if b < EMPTY_STRING_CODE {
+        return RlpHeader { list: false, payload_length: 1u64 }
+    }
+
+    // Rule 2: [0x80..=0xB7] short string (0..=55 bytes)
+    if b <= SHORT_STRING_MAX {
+        pos += 1u64
+        let plen: u64 = (b - EMPTY_STRING_CODE).to_u64()
+        if plen == 1u64 {
+            if pos >= n {
+                fail .InputTooShort
+            }
+            if buf[pos] < EMPTY_STRING_CODE {
+                fail .NonCanonicalSingleByte
+            }
+            return RlpHeader { list: false, payload_length: 1u64 }
+        }
+        if n - pos < plen {
+            fail .InputTooShort
+        }
+        return RlpHeader { list: false, payload_length: plen }
+    }
+
+    // Rule 4: [0xC0..=0xF7] short list (0..=55 bytes)
+    if b >= EMPTY_LIST_CODE && b <= SHORT_LIST_MAX {
+        pos += 1u64
+        let plen: u64 = (b - EMPTY_LIST_CODE).to_u64()
+        if n - pos < plen {
+            fail .InputTooShort
+        }
+        return RlpHeader { list: true, payload_length: plen }
+    }
+
+    // Rules 3 & 5: [0xB8..=0xBF] long string | [0xF8..=0xFF] long list
+    pos += 1u64
+    let is_list: bool = b >= LONG_LIST_MIN
+    let base: u8 = if is_list { LONG_LIST_BASE } else { LONG_STRING_BASE }
+    let len_of_len: u64 = (b - base).to_u64()
+    if n - pos < len_of_len {
+        fail .InputTooShort
+    }
+    let len_start: u64 = pos
+    pos += len_of_len
+    let first_len_byte: u8 = buf[len_start]
+    if first_len_byte == 0u8 {
+        fail .LeadingZero
+    }
+    let plen: u64 = if len_of_len == 1u64 {
+        first_len_byte.to_u64()
+    } else if len_of_len == 2u64 {
+        std.bytes.load_u16_be(buf, len_start).to_u64()
+    } else {
+        let v: u64 = 0u64
+        let i: u64 = 0u64
+        while i < len_of_len {
+            v = (v << 8u64) | buf[len_start + i].to_u64()
+            i += 1u64
+        }
+        v
+    }
+    if plen < 56u64 {
+        fail .NonCanonicalSize
+    }
+    if n - pos < plen {
+        fail .InputTooShort
+    }
+    RlpHeader { list: is_list, payload_length: plen }
+}
+
+/// Method alias for `decode_header`.
+@inline(always)
+pub fn RlpHeader.decode(buf: [u8], mut pos: u64) -> RlpHeader fails { RlpError } {
+    decode_header(buf, mut pos)?
+}
+
+/// Encode `hdr` into `out` starting at offset `at`, returning the number of header bytes
+/// written (`1..=9`). Fails with `BufferTooSmall` if `out` lacks space.
+@inline(always)
+pub fn encode_header_into(hdr: RlpHeader, mut out: [u8], at: u64) -> u64 fails { RlpError } {
+    let n: u64 = out.len()
+    let plen: u64 = hdr.payload_length
+    if plen < 56u64 {
+        if at >= n {
+            fail .BufferTooSmall { needed: 1u64, available: 0u64 }
+        }
+        let code: u8 = if hdr.list { EMPTY_LIST_CODE } else { EMPTY_STRING_CODE }
+        out[at] = code + plen.to_u8()
+        return 1u64
+    }
+    let len_bytes: u64 = 8u64 - (plen.leading_zeros() >> 3u64)
+    let need: u64 = 1u64 + len_bytes
+    if at > n || n - at < need {
+        let avail: u64 = if at <= n { n - at } else { 0u64 }
+        fail .BufferTooSmall { needed: need, available: avail }
+    }
+    let base: u8 = if hdr.list { LONG_LIST_BASE } else { LONG_STRING_BASE }
+    out[at] = base + len_bytes.to_u8()
+    if len_bytes == 1u64 {
+        out[at + 1u64] = plen.to_u8()
+    } else if len_bytes == 2u64 {
+        std.bytes.store_u16_be_slice(mut out, at + 1u64, plen.to_u16())
+    } else {
+        let i: u64 = 0u64
+        while i < len_bytes {
+            let shift: u64 = (len_bytes - 1u64 - i) * 8u64
+            out[at + 1u64 + i] = ((plen >> shift) & 0xFFu64).to_u8()
+            i += 1u64
+        }
+    }
+    need
+}
+
+/// Method alias for `encode_header_into`.
+@inline(always)
+pub fn RlpHeader.encode_into(hdr: RlpHeader, mut out: [u8], at: u64) -> u64 fails { RlpError } {
+    encode_header_into(hdr, mut out, at)?
+}
+
+// ---------------------------------------------------------------------------
+// Canonical Ethereum Big Integers (`U128`, `U256` — `@derive(Copy, Eq, Show)`)
+// ---------------------------------------------------------------------------
+
+/// Unsigned 128-bit integer stored as two 64-bit limbs (`lo` = bits `0..63`, `hi` = bits `64..127`).
+///
+/// RLP encoding uses canonical minimal big-endian bytes (`0` -> `0x80`, no leading zeros).
+@derive(Copy, Eq, Show)
+pub struct U128 {
+    pub lo: u64,
+    pub hi: u64,
+}
+
+/// Return `U128(0)`.
+@inline(always)
+pub fn U128.zero() -> U128 {
+    U128 { lo: 0u64, hi: 0u64 }
+}
+
+/// Construct a `U128` from its high and low 64-bit halves.
+@inline(always)
+pub fn U128.from_hi_lo(hi: u64, lo: u64) -> U128 {
+    U128 { lo, hi }
+}
+
+/// Construct a `U128` from a `u64`.
+@inline(always)
+pub fn U128.from_u64(v: u64) -> U128 {
+    U128 { lo: v, hi: 0u64 }
+}
+
+/// Maximum `U128` value (`2^128 - 1`).
+@inline(always)
+pub fn U128.max_value() -> U128 {
+    U128 { lo: std.u64.MAX, hi: std.u64.MAX }
+}
+
+/// Return `true` if `v == 0`.
+@inline(always)
+pub fn U128.is_zero(v: U128) -> bool {
+    v.hi == 0u64 && v.lo == 0u64
+}
+
+/// Minimal big-endian byte count of `v` (`0` for `0`, `1..=16` otherwise).
+@inline(always)
+pub fn U128.byte_len(v: U128) -> u64 {
+    if v.hi != 0u64 {
+        8u64 + (8u64 - (v.hi.leading_zeros() >> 3u64))
+    } else if v.lo != 0u64 {
+        8u64 - (v.lo.leading_zeros() >> 3u64)
+    } else {
+        0u64
+    }
+}
+
+/// Exact canonical RLP encoded byte length of `v` (`1..=17`).
+@inline(always)
+pub fn U128.encoded_len(v: U128) -> u64 {
+    if v.hi == 0u64 && v.lo < 0x80u64 {
+        1u64
+    } else {
+        1u64 + v.byte_len()
+    }
+}
+
+/// Convert `v` to a fixed 16-byte big-endian array (zero-padded on the left).
+pub fn U128.to_be_bytes(v: U128) -> [u8; 16] {
+    let out: [u8; 16] = [0u8; 16]
+    std.bytes.store_u64_be_slice(mut out, 0u64, v.hi)
+    std.bytes.store_u64_be_slice(mut out, 8u64, v.lo)
+    out
+}
+
+/// Construct a `U128` from a fixed 16-byte big-endian array.
+@inline(always)
+pub fn U128.from_be_bytes(b: [u8; 16]) -> U128 {
+    U128 {
+        hi: std.bytes.load_u64_be(b, 0u64),
+        lo: std.bytes.load_u64_be(b, 8u64),
+    }
+}
+
+/// Unsigned 256-bit integer stored as four 64-bit limbs in little-endian limb order:
+/// `w0` = bits `0..63` (least significant), `w1` = bits `64..127`,
+/// `w2` = bits `128..191`, `w3` = bits `192..255` (most significant).
+///
+/// RLP encoding uses canonical minimal big-endian bytes (`0` -> `0x80`, no leading zeros).
+@derive(Copy, Eq, Show)
+pub struct U256 {
+    pub w0: u64,
+    pub w1: u64,
+    pub w2: u64,
+    pub w3: u64,
+}
+
+/// Return `U256(0)`.
+@inline(always)
+pub fn U256.zero() -> U256 {
+    U256 { w0: 0u64, w1: 0u64, w2: 0u64, w3: 0u64 }
+}
+
+/// Construct a `U256` from a `u64`.
+@inline(always)
+pub fn U256.from_u64(v: u64) -> U256 {
+    U256 { w0: v, w1: 0u64, w2: 0u64, w3: 0u64 }
+}
+
+/// Construct a `U256` from a `U128`.
+@inline(always)
+pub fn U256.from_u128(v: U128) -> U256 {
+    U256 { w0: v.lo, w1: v.hi, w2: 0u64, w3: 0u64 }
+}
+
+/// Construct a `U256` from four limbs in big-endian word order (`w3` most significant .. `w0` least).
+@inline(always)
+pub fn U256.from_be_words(w3: u64, w2: u64, w1: u64, w0: u64) -> U256 {
+    U256 { w0, w1, w2, w3 }
+}
+
+/// Maximum `U256` value (`2^256 - 1`).
+@inline(always)
+pub fn U256.max_value() -> U256 {
+    U256 { w0: std.u64.MAX, w1: std.u64.MAX, w2: std.u64.MAX, w3: std.u64.MAX }
+}
+
+/// Return `true` if `v == 0`.
+@inline(always)
+pub fn U256.is_zero(v: U256) -> bool {
+    v.w3 == 0u64 && v.w2 == 0u64 && v.w1 == 0u64 && v.w0 == 0u64
+}
+
+/// Minimal big-endian byte count of `v` (`0` for `0`, `1..=32` otherwise).
+@inline(always)
+pub fn U256.byte_len(v: U256) -> u64 {
+    if v.w3 != 0u64 {
+        24u64 + (8u64 - (v.w3.leading_zeros() >> 3u64))
+    } else if v.w2 != 0u64 {
+        16u64 + (8u64 - (v.w2.leading_zeros() >> 3u64))
+    } else if v.w1 != 0u64 {
+        8u64 + (8u64 - (v.w1.leading_zeros() >> 3u64))
+    } else if v.w0 != 0u64 {
+        8u64 - (v.w0.leading_zeros() >> 3u64)
+    } else {
+        0u64
+    }
+}
+
+/// Exact canonical RLP encoded byte length of `v` (`1..=33`).
+@inline(always)
+pub fn U256.encoded_len(v: U256) -> u64 {
+    if v.w3 == 0u64 && v.w2 == 0u64 && v.w1 == 0u64 && v.w0 < 0x80u64 {
+        1u64
+    } else {
+        1u64 + v.byte_len()
+    }
+}
+
+/// Convert `v` to a fixed 32-byte big-endian array (zero-padded on the left).
+pub fn U256.to_be_bytes(v: U256) -> [u8; 32] {
+    let out: [u8; 32] = [0u8; 32]
+    std.bytes.store_u64_be_slice(mut out, 0u64, v.w3)
+    std.bytes.store_u64_be_slice(mut out, 8u64, v.w2)
+    std.bytes.store_u64_be_slice(mut out, 16u64, v.w1)
+    std.bytes.store_u64_be_slice(mut out, 24u64, v.w0)
+    out
+}
+
+/// Construct a `U256` from a fixed 32-byte big-endian array.
+@inline(always)
+pub fn U256.from_be_bytes(b: [u8; 32]) -> U256 {
+    U256 {
+        w3: std.bytes.load_u64_be(b, 0u64),
+        w2: std.bytes.load_u64_be(b, 8u64),
+        w1: std.bytes.load_u64_be(b, 16u64),
+        w0: std.bytes.load_u64_be(b, 24u64),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Exact Encoded-Length Helpers (Two-Pass Zero-Alloc List Sizing)
+// ---------------------------------------------------------------------------
+
+/// Encoded RLP length of a `bool` (always `1`: `0x80` for `false`, `0x01` for `true`).
+@inline(always)
+pub fn encoded_len_bool(_v: bool) -> u64 {
+    1u64
+}
+
+/// Encoded RLP length of a `u8` (`1` for `0..=127`, `2` for `128..=255`).
+@inline(always)
+pub fn encoded_len_u8(v: u8) -> u64 {
+    if v < EMPTY_STRING_CODE { 1u64 } else { 2u64 }
+}
+
+/// Encoded RLP length of a `u16` (`1..=3`).
+@inline(always)
+pub fn encoded_len_u16(v: u16) -> u64 {
+    if v < 0x80u16 {
+        1u64
+    } else if v <= 0xFFu16 {
+        2u64
+    } else {
+        3u64
+    }
+}
+
+/// Encoded RLP length of a `u32` (`1..=5`).
+@inline(always)
+pub fn encoded_len_u32(v: u32) -> u64 {
+    if v < 0x80u32 {
+        1u64
+    } else {
+        1u64 + (4u64 - (v.leading_zeros().to_u64() >> 3u64))
+    }
+}
+
+/// Encoded RLP length of a `u64` (`1..=9`).
+@inline(always)
+pub fn encoded_len_u64(v: u64) -> u64 {
+    if v < 0x80u64 {
+        1u64
+    } else {
+        1u64 + (8u64 - (v.leading_zeros() >> 3u64))
+    }
+}
+
+/// Encoded RLP length of a `U128` (`1..=17`).
+@inline(always)
+pub fn encoded_len_u128(v: U128) -> u64 {
+    v.encoded_len()
+}
+
+/// Encoded RLP length of a `U256` (`1..=33`).
+@inline(always)
+pub fn encoded_len_u256(v: U256) -> u64 {
+    v.encoded_len()
+}
+
+/// Encoded RLP length of a byte slice (accounting for single-byte `[0x00..=0x7F]` rule).
+@inline(always)
+pub fn encoded_len_bytes(b: [u8]) -> u64 {
+    let n: u64 = b.len()
+    if n == 1u64 && b[0u64] < EMPTY_STRING_CODE {
+        1u64
+    } else {
+        n + length_of_length(n)
+    }
+}
+
+/// Encoded RLP length of a UTF-8 `str`.
+@inline(always)
+pub fn encoded_len_str(s: str) -> u64 {
+    let b: [u8] = s
+    encoded_len_bytes(b)
+}
+
+/// Encoded RLP length of a fixed 20-byte Ethereum Address (`0x94` + 20 bytes = `21`).
+@inline(always)
+pub fn encoded_len_fixed_20() -> u64 {
+    21u64
+}
+
+/// Encoded RLP length of a fixed 32-byte Ethereum B256 / Hash (`0xA0` + 32 bytes = `33`).
+@inline(always)
+pub fn encoded_len_fixed_32() -> u64 {
+    33u64
+}
+
+/// Total encoded RLP length of a list whose concatenated element bytes have length `payload_len`.
+@inline(always)
+pub fn encoded_len_list(payload_len: u64) -> u64 {
+    payload_len + length_of_length(payload_len)
+}

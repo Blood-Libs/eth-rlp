@@ -1,0 +1,351 @@
+/// Ethereum Yellow Paper Appendix B header vectors, canonical / non-canonical
+/// header validation, length-prefix math, and `U128` / `U256` canonical boundary tests (18 tests).
+namespace eth_rlp
+
+priv fn assert_header_err(buf: [u8], expected: RlpError, expected_remaining: u64) {
+    let pos: u64 = 0u64
+    let r: Result<RlpHeader, RlpError> = try { decode_header(buf, mut pos)? }
+    match r {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == expected,
+    }
+    assert buf.len() - pos == expected_remaining
+}
+
+test "yp_empty_string_and_empty_list" {
+    let p1: u64 = 0u64
+    let h1: RlpHeader = decode_header([0x80u8], mut p1)?
+    assert !h1.list && h1.payload_length == 0u64 && p1 == 1u64
+
+    let p2: u64 = 0u64
+    let h2: RlpHeader = decode_header([0xC0u8], mut p2)?
+    assert h2.list && h2.payload_length == 0u64 && p2 == 1u64
+}
+
+test "yp_single_bytes_0x00_to_0x7f_and_0x80_to_0xff" {
+    // 0x00..=0x7F self-encode (header_len = 0, payload_length = 1, pos unchanged)
+    let samples: [u8; 4] = [0x00u8, 0x01u8, 0x0Fu8, 0x7Fu8]
+    for i in 0u64..4u64 {
+        let b: u8 = samples[i]
+        let p: u64 = 0u64
+        let h: RlpHeader = decode_header([b], mut p)?
+        assert !h.list && h.payload_length == 1u64 && p == 0u64
+        assert header_length(1u64, b, false) == 0u64
+        assert encoded_len_bytes([b]) == 1u64
+    }
+
+    // 0x80..=0xFF require 0x81 prefix (header_len = 1, payload_length = 1, pos = 1)
+    let hi_samples: [u8; 3] = [0x80u8, 0xA5u8, 0xFFu8]
+    for i in 0u64..3u64 {
+        let b: u8 = hi_samples[i]
+        let p: u64 = 0u64
+        let h: RlpHeader = decode_header([0x81u8, b], mut p)?
+        assert !h.list && h.payload_length == 1u64 && p == 1u64
+        assert header_length(1u64, b, false) == 1u64
+        assert encoded_len_bytes([b]) == 2u64
+    }
+}
+
+test "yp_dog_and_cat_dog_list" {
+    // "dog" -> [0x83, 'd', 'o', 'g']
+    let w1: RlpWriter = RlpWriter.new()
+    w1.write_str("dog")
+    let dog_exp: [u8; 4] = [0x83u8, 0x64u8, 0x6Fu8, 0x67u8]
+    assert std.bytes.eq(w1.view_of(), dog_exp)
+
+    // ["cat", "dog"] -> [0xC8, 0x83, 'c', 'a', 't', 0x83, 'd', 'o', 'g']
+    let w2: RlpWriter = RlpWriter.new()
+    let plen: u64 = encoded_len_str("cat") + encoded_len_str("dog")
+    assert plen == 8u64
+    w2.write_list_header(plen)
+    w2.write_str("cat")
+    w2.write_str("dog")
+    let list_exp: [u8; 9] = [0xC8u8, 0x83u8, 0x63u8, 0x61u8, 0x74u8, 0x83u8, 0x64u8, 0x6Fu8, 0x67u8]
+    assert std.bytes.eq(w2.view_of(), list_exp)
+
+    let r: RlpReader = RlpReader.new(list_exp)
+    let sub: RlpReader = r.enter_list()?
+    assert sub.read_str()? == "cat"
+    assert sub.read_str()? == "dog"
+    sub.finish()?
+    r.expect_end()?
+}
+
+test "yp_set_theoretical_representation_of_three" {
+    // [ [], [[]], [ [], [[]] ] ] -> 0xC7 C0 C1 C0 C3 C0 C1 C0 (nesting depth = 4)
+    let wire: [u8; 8] = [0xC7u8, 0xC0u8, 0xC1u8, 0xC0u8, 0xC3u8, 0xC0u8, 0xC1u8, 0xC0u8]
+    validate_rlp(wire, 4u64)?
+
+    // Depth 4 must reject max_depth = 3
+    let r3: Result<(), RlpError> = try { validate_rlp(wire, 3u64)? }
+    assert r3 == .Err(.MaxDepthExceeded { max_depth: 3u64 })
+
+    let dom: RlpValue = RlpValue.decode(wire)?
+    let reencoded: Vec<u8> = dom.encode()
+    assert std.bytes.eq(reencoded.view_of(), wire)
+}
+
+test "yp_lorem_ipsum_56_bytes_vs_55_bytes" {
+    let s55: str = "Lorem ipsum dolor sit amet, consectetur adipisicing eli"
+    let s56: str = "Lorem ipsum dolor sit amet, consectetur adipisicing elit"
+    assert s55.len() == 55u64
+    assert s56.len() == 56u64
+
+    let w55: RlpWriter = RlpWriter.new()
+    w55.write_str(s55)
+    assert w55.len() == 56u64
+    assert w55.view_of()[0u64] == 0xB7u8
+    assert encoded_len_str(s55) == 56u64
+
+    let w56: RlpWriter = RlpWriter.new()
+    w56.write_str(s56)
+    assert w56.len() == 58u64
+    assert w56.view_of()[0u64] == 0xB8u8
+    assert w56.view_of()[1u64] == 0x38u8
+    assert encoded_len_str(s56) == 58u64
+
+    let r55: RlpReader = RlpReader.new(w55.view_of())
+    assert r55.read_str()? == s55
+    r55.expect_end()?
+
+    let r56: RlpReader = RlpReader.new(w56.view_of())
+    assert r56.read_str()? == s56
+    r56.expect_end()?
+}
+
+test "header_long_string_and_long_list_boundaries_56_255_256_65536" {
+    let lens: [u64; 5] = [56u64, 255u64, 256u64, 65535u64, 65536u64]
+    let exp_hdr_lens: [u64; 5] = [2u64, 2u64, 3u64, 3u64, 4u64]
+
+    for i in 0u64..5u64 {
+        let plen: u64 = lens[i]
+        let exp_hl: u64 = exp_hdr_lens[i]
+        assert length_of_length(plen) == exp_hl
+
+        // String header
+        let hdr_s: RlpHeader = RlpHeader.bytes(plen)
+        assert hdr_s.length() == exp_hl
+        assert hdr_s.length_with_payload() == exp_hl + plen
+        let buf: Vec<u8> = Vec.filled<u8>(exp_hl + plen, 0x42u8)
+        let written: u64 = encode_header_into(hdr_s, mut buf.view_of_mut(), 0u64)?
+        assert written == exp_hl
+        let pos: u64 = 0u64
+        let dec: RlpHeader = decode_header(buf.view_of(), mut pos)?
+        assert dec == hdr_s && pos == exp_hl
+
+        // List header
+        let hdr_l: RlpHeader = RlpHeader.list_of(plen)
+        let written_l: u64 = encode_header_into(hdr_l, mut buf.view_of_mut(), 0u64)?
+        assert written_l == exp_hl
+        let pos_l: u64 = 0u64
+        let dec_l: RlpHeader = decode_header(buf.view_of(), mut pos_l)?
+        assert dec_l == hdr_l && pos_l == exp_hl
+    }
+}
+
+test "header_reject_non_canonical_single_byte" {
+    assert_header_err([0x81u8, 0x00u8], .NonCanonicalSingleByte, 1u64)
+    assert_header_err([0x81u8, 0x05u8], .NonCanonicalSingleByte, 1u64)
+    assert_header_err([0x81u8, 0x7Fu8], .NonCanonicalSingleByte, 1u64)
+}
+
+test "header_reject_long_string_leading_zero_and_non_canonical_size" {
+    // Matches alloy-rlp header.rs::decode_long_length exact errors and remaining byte counts
+    assert_header_err([0xB8u8], .InputTooShort, 0u64)
+    assert_header_err([0xBAu8, 0x01u8, 0x00u8], .InputTooShort, 2u64)
+    assert_header_err([0xB8u8, 0x00u8], .LeadingZero, 0u64)
+    assert_header_err([0xB9u8, 0x00u8, 0x38u8, 0xAAu8], .LeadingZero, 1u64)
+    assert_header_err([0xBFu8, 0x00u8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8], .LeadingZero, 0u64)
+    assert_header_err([0xB8u8, 0x37u8, 0xAAu8], .NonCanonicalSize, 1u64)
+    assert_header_err([0xBBu8, 0x01u8, 0x00u8, 0x00u8, 0x00u8], .InputTooShort, 0u64)
+}
+
+test "header_reject_long_list_leading_zero_and_non_canonical_size" {
+    assert_header_err([0xF8u8], .InputTooShort, 0u64)
+    assert_header_err([0xF8u8, 0x00u8], .LeadingZero, 0u64)
+    assert_header_err([0xF8u8, 0x37u8], .NonCanonicalSize, 0u64)
+    assert_header_err([0xF9u8, 0x00u8, 0x38u8], .LeadingZero, 0u64)
+    assert_header_err([0xFAu8, 0x01u8, 0x00u8], .InputTooShort, 2u64)
+}
+
+test "header_reject_truncated_and_u64_max_overflow_safe" {
+    assert_header_err([], .InputTooShort, 0u64)
+    assert_header_err([0x81u8], .InputTooShort, 0u64)
+    assert_header_err([0x82u8, 0xAAu8], .InputTooShort, 1u64)
+    assert_header_err([0xC1u8], .InputTooShort, 0u64)
+    assert_header_err([0xD7u8], .InputTooShort, 0u64)
+    // Maximum 8-byte length prefix (0xFF * 8) must fail InputTooShort without overflow trap
+    assert_header_err([0xBFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8], .InputTooShort, 0u64)
+    assert_header_err([0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8], .InputTooShort, 0u64)
+}
+
+test "header_encode_into_buffer_too_small" {
+    let small0: [u8; 0] = []
+    let r0: Result<u64, RlpError> = try { encode_header_into(RlpHeader.bytes(5u64), mut small0, 0u64)? }
+    assert r0 == .Err(.BufferTooSmall { needed: 1u64, available: 0u64 })
+
+    let small1: [u8; 1] = [0u8]
+    let r1: Result<u64, RlpError> = try { encode_header_into(RlpHeader.list_of(56u64), mut small1, 0u64)? }
+    assert r1 == .Err(.BufferTooSmall { needed: 2u64, available: 1u64 })
+
+    let small2: [u8; 2] = [0u8; 2]
+    let r2: Result<u64, RlpError> = try { encode_header_into(RlpHeader.bytes(256u64), mut small2, 0u64)? }
+    assert r2 == .Err(.BufferTooSmall { needed: 3u64, available: 2u64 })
+}
+
+test "header_length_and_payload_length_from_length_exact" {
+    // Mirrors alloy-rlp encode.rs::payload_length_from_length_is_exact
+    let p: u64 = 0u64
+    while p <= 600u64 {
+        let total: u64 = encoded_len_list(p)
+        assert payload_length_from_length(total)? == p
+        p += 1u64
+    }
+    let edges: [u64; 6] = [65534u64, 65535u64, 65536u64, 65537u64, 0x00FF_FFFFu64, 0x0100_0000u64]
+    for i in 0u64..6u64 {
+        let ep: u64 = edges[i]
+        assert payload_length_from_length(encoded_len_list(ep))? == ep
+    }
+    let z: Result<u64, RlpError> = try { payload_length_from_length(0u64)? }
+    assert z == .Err(.UnexpectedLength)
+}
+
+test "u128_canonical_vectors_and_be_bytes" {
+    assert U128.zero().is_zero()
+    assert U128.zero().byte_len() == 0u64
+    assert U128.zero().encoded_len() == 1u64
+    assert U128.from_u64(0x7Fu64).encoded_len() == 1u64
+    assert U128.from_u64(0x80u64).encoded_len() == 2u64
+    assert U128.max_value().byte_len() == 16u64
+    assert U128.max_value().encoded_len() == 17u64
+
+    // Official alloy-rlp u128 vector: 0x10203E405060708090A0B0C0D0E0F2
+    let v: U128 = U128.from_hi_lo(0x0010_203E_4050_6070u64, 0x8090_A0B0_C0D0_E0F2u64)
+    assert v.byte_len() == 15u64
+    assert v.encoded_len() == 16u64
+    let be: [u8; 16] = v.to_be_bytes()
+    assert U128.from_be_bytes(be) == v
+
+    let w: RlpWriter = RlpWriter.new()
+    w.write_u128(v)
+    let exp: [u8; 16] = [
+        0x8Fu8, 0x10u8, 0x20u8, 0x3Eu8, 0x40u8, 0x50u8, 0x60u8, 0x70u8,
+        0x80u8, 0x90u8, 0xA0u8, 0xB0u8, 0xC0u8, 0xD0u8, 0xE0u8, 0xF2u8,
+    ]
+    assert std.bytes.eq(w.view_of(), exp)
+
+    let r: RlpReader = RlpReader.new(exp)
+    assert r.read_u128()? == v
+    r.expect_end()?
+}
+
+test "u128_max_and_boundaries_roundtrip" {
+    let vals: [U128; 8] = [
+        U128.zero(),
+        U128.from_u64(1u64),
+        U128.from_u64(127u64),
+        U128.from_u64(128u64),
+        U128.from_u64(256u64),
+        U128.from_u64(std.u64.MAX),
+        U128.from_hi_lo(1u64, 0u64),
+        U128.max_value(),
+    ]
+    let buf: [u8; 32] = [0u8; 32]
+    for i in 0u64..8u64 {
+        let v: U128 = vals[i]
+        let sw: SliceRlpWriter = SliceRlpWriter.new()
+        sw.write_u128(mut buf, v)?
+        assert sw.written_len() == encoded_len_u128(v)
+        let r: RlpReader = RlpReader.new(buf[0u64..sw.written_len()])
+        assert r.read_u128()? == v
+        r.expect_end()?
+    }
+}
+
+test "u256_canonical_vectors_and_be_bytes" {
+    assert U256.zero().is_zero()
+    assert U256.zero().byte_len() == 0u64
+    assert U256.zero().encoded_len() == 1u64
+    assert U256.max_value().byte_len() == 32u64
+    assert U256.max_value().encoded_len() == 33u64
+
+    // Official alloy-rlp u256 vector: 0x0100020003000400050006000700080009000A0B4B000C000D000E01 (28 bytes)
+    let v: U256 = U256.from_be_words(
+        0x0000_0000_0100_0200u64,
+        0x0300_0400_0500_0600u64,
+        0x0700_0800_0900_0A0Bu64,
+        0x4B00_0C00_0D00_0E01u64,
+    )
+    assert v.byte_len() == 28u64
+    assert v.encoded_len() == 29u64
+    let be: [u8; 32] = v.to_be_bytes()
+    assert U256.from_be_bytes(be) == v
+
+    let w: RlpWriter = RlpWriter.new()
+    w.write_u256(v)
+    let exp: [u8; 29] = [
+        0x9Cu8, 0x01u8, 0x00u8, 0x02u8, 0x00u8, 0x03u8, 0x00u8, 0x04u8,
+        0x00u8, 0x05u8, 0x00u8, 0x06u8, 0x00u8, 0x07u8, 0x00u8, 0x08u8,
+        0x00u8, 0x09u8, 0x00u8, 0x0Au8, 0x0Bu8, 0x4Bu8, 0x00u8, 0x0Cu8,
+        0x00u8, 0x0Du8, 0x00u8, 0x0Eu8, 0x01u8,
+    ]
+    assert std.bytes.eq(w.view_of(), exp)
+
+    let r: RlpReader = RlpReader.new(exp)
+    assert r.read_u256()? == v
+    r.expect_end()?
+}
+
+test "u256_all_four_limb_ranges_and_max" {
+    let vals: [U256; 10] = [
+        U256.zero(),
+        U256.from_u64(1u64),
+        U256.from_u64(127u64),
+        U256.from_u64(128u64),
+        U256.from_u64(std.u64.MAX),
+        U256.from_u128(U128.from_hi_lo(1u64, 0u64)),
+        U256.from_u128(U128.max_value()),
+        U256.from_be_words(0u64, 0x1234u64, 0u64, 1u64),
+        U256.from_be_words(0x80u64, 0u64, 0u64, 0u64),
+        U256.max_value(),
+    ]
+    let buf: [u8; 40] = [0u8; 40]
+    for i in 0u64..10u64 {
+        let v: U256 = vals[i]
+        let sw: SliceRlpWriter = SliceRlpWriter.new()
+        sw.write_u256(mut buf, v)?
+        assert sw.written_len() == encoded_len_u256(v)
+        let gw: RlpWriter = RlpWriter.new()
+        gw.write_u256(v)
+        assert std.bytes.eq(buf[0u64..sw.written_len()], gw.view_of())
+        let r: RlpReader = RlpReader.new(buf[0u64..sw.written_len()])
+        assert r.read_u256()? == v
+        r.expect_end()?
+    }
+}
+
+test "encoded_len_helpers_match_actual_output" {
+    assert encoded_len_bool(false) == 1u64 && encoded_len_bool(true) == 1u64
+    assert encoded_len_u8(0u8) == 1u64 && encoded_len_u8(127u8) == 1u64 && encoded_len_u8(128u8) == 2u64
+    assert encoded_len_u16(0u16) == 1u64 && encoded_len_u16(127u16) == 1u64 && encoded_len_u16(255u16) == 2u64 && encoded_len_u16(256u16) == 3u64
+    assert encoded_len_u32(0u32) == 1u64 && encoded_len_u32(0x7Fu32) == 1u64 && encoded_len_u32(0x80u32) == 2u64 && encoded_len_u32(0xFFFF_FFFFu32) == 5u64
+    assert encoded_len_u64(0u64) == 1u64 && encoded_len_u64(0x7Fu64) == 1u64 && encoded_len_u64(0x80u64) == 2u64 && encoded_len_u64(std.u64.MAX) == 9u64
+    assert encoded_len_fixed_20() == 21u64
+    assert encoded_len_fixed_32() == 33u64
+    assert encoded_len_bytes([]) == 1u64
+    assert encoded_len_bytes([0x00u8]) == 1u64
+    assert encoded_len_bytes([0x7Fu8]) == 1u64
+    assert encoded_len_bytes([0x80u8]) == 2u64
+}
+
+test "be_u64_len_boundaries" {
+    assert be_u64_len(0u64) == 0u64
+    assert be_u64_len(1u64) == 1u64
+    assert be_u64_len(0xFFu64) == 1u64
+    assert be_u64_len(0x100u64) == 2u64
+    assert be_u64_len(0xFFFFu64) == 2u64
+    assert be_u64_len(0x1_0000u64) == 3u64
+    assert be_u64_len(0xFFFF_FFFFu64) == 4u64
+    assert be_u64_len(0x1_0000_0000u64) == 5u64
+    assert be_u64_len(std.u64.MAX) == 8u64
+}

@@ -1,0 +1,832 @@
+/// Zero-allocation `@derive(Copy)` streaming RLP reader (`RlpReader`),
+/// list iterator (`RlpListIter`), raw item view (`RlpRawItem`), iterative
+/// zero-allocation recursive validator (`validate_rlp` / `validate_rlp_prefix`),
+/// and generic owned DOM (`RlpValue`) decoder.
+namespace eth_rlp
+
+// ---------------------------------------------------------------------------
+// RlpRawItem (Zero-Copy View of One Complete RLP Item)
+// ---------------------------------------------------------------------------
+
+/// Zero-copy view of a single encoded RLP item (both its full wire slice and its payload).
+@derive(Copy)
+pub struct RlpRawItem {
+    /// Complete canonical RLP encoding of this item (header prefix + payload).
+    pub raw: [u8],
+    /// Payload bytes of this item (for a list, the concatenated encoded child items).
+    pub payload: [u8],
+    /// `true` if this item is an RLP list, `false` if it is a byte string.
+    pub is_list: bool,
+}
+
+/// Open an `RlpReader` over this item's full encoded wire bytes.
+@inline(always)
+pub fn RlpRawItem.as_reader(item: RlpRawItem) -> RlpReader {
+    RlpReader.new(item.raw)
+}
+
+/// Open an `RlpReader` over this list item's payload bytes (fails `UnexpectedString` if not a list).
+@inline(always)
+pub fn RlpRawItem.as_list_reader(item: RlpRawItem) -> RlpReader fails { RlpError } {
+    if !item.is_list {
+        fail .UnexpectedString
+    }
+    RlpReader.new(item.payload)
+}
+
+/// Open an `RlpListIter` over this list item's payload bytes (fails `UnexpectedString` if not a list).
+@inline(always)
+pub fn RlpRawItem.as_list_iter(item: RlpRawItem) -> RlpListIter fails { RlpError } {
+    if !item.is_list {
+        fail .UnexpectedString
+    }
+    RlpListIter.new(item.payload)
+}
+
+// ---------------------------------------------------------------------------
+// RlpReader (`@derive(Copy)` Zero-Alloc Cursor Over `[u8]`)
+// ---------------------------------------------------------------------------
+
+/// Zero-allocation `@derive(Copy)` streaming RLP decoder over a borrowed `[u8]` slice.
+///
+/// Entering a list via `enter_list()` returns a child `RlpReader` whose slice is
+/// strictly delimited to that list's exact payload bytes while advancing the parent
+/// cursor past the entire list.
+@derive(Copy)
+pub struct RlpReader {
+    priv src: [u8],
+    priv pos: u64,
+}
+
+/// Create an `RlpReader` positioned at byte `0` of `src`.
+@inline(always)
+pub fn RlpReader.new(src: [u8]) -> RlpReader {
+    RlpReader { src, pos: 0u64 }
+}
+
+/// Current byte offset within the reader's slice.
+@inline(always)
+pub fn RlpReader.position(r: RlpReader) -> u64 {
+    r.pos
+}
+
+/// Remaining unread bytes in the reader's slice.
+@inline(always)
+pub fn RlpReader.remaining(r: RlpReader) -> [u8] {
+    if r.pos >= r.src.len() {
+        []
+    } else {
+        r.src[r.pos..r.src.len()]
+    }
+}
+
+/// Number of unread bytes remaining in the reader's slice.
+@inline(always)
+pub fn RlpReader.remaining_len(r: RlpReader) -> u64 {
+    if r.pos >= r.src.len() { 0u64 } else { r.src.len() - r.pos }
+}
+
+/// Return `true` when all bytes in the reader's slice have been consumed.
+@inline(always)
+pub fn RlpReader.is_empty(r: RlpReader) -> bool {
+    r.pos >= r.src.len()
+}
+
+/// Ensure all bytes inside this list reader have been consumed, failing
+/// `ListLengthMismatch { expected, got }` if trailing bytes remain.
+@inline(always)
+pub fn RlpReader.finish(r: RlpReader) fails { RlpError } {
+    if r.pos != r.src.len() {
+        fail .ListLengthMismatch { expected: r.src.len(), got: r.pos }
+    }
+}
+
+/// Ensure no trailing bytes remain at the top level (matching `alloy_rlp::decode_exact`),
+/// failing `UnexpectedLength` if unconsumed bytes remain.
+@inline(always)
+pub fn RlpReader.expect_end(r: RlpReader) fails { RlpError } {
+    if r.pos != r.src.len() {
+        fail .UnexpectedLength
+    }
+}
+
+/// Peek the next item's `RlpHeader` without advancing the cursor.
+@inline(always)
+pub fn RlpReader.peek_header(r: RlpReader) -> RlpHeader fails { RlpError } {
+    let tmp: u64 = r.pos
+    decode_header(r.src, mut tmp)?
+}
+
+/// Decode the next item's `RlpHeader` and advance the cursor to the start of its payload.
+@inline(always)
+pub fn RlpReader.read_header(mut r: RlpReader) -> RlpHeader fails { RlpError } {
+    decode_header(r.src, mut r.pos)?
+}
+
+/// Decode the next RLP byte string as a zero-copy `[u8]` slice view.
+/// Fails `UnexpectedList` if the next item is a list.
+@inline(always)
+pub fn RlpReader.read_bytes_view(mut r: RlpReader) -> [u8] fails { RlpError } {
+    let hdr: RlpHeader = decode_header(r.src, mut r.pos)?
+    if hdr.list {
+        fail .UnexpectedList
+    }
+    let start: u64 = r.pos
+    let end: u64 = start + hdr.payload_length
+    r.pos = end
+    r.src[start..end]
+}
+
+/// Decode the next RLP byte string as a zero-copy UTF-8-validated `[u8]` view
+/// using Blood's SIMD `std.bytes.validate_utf8` (0 heap allocations).
+/// Fails `Custom { code: CUSTOM_INVALID_UTF8 }` on invalid UTF-8.
+@inline(always)
+pub fn RlpReader.read_str_view(mut r: RlpReader) -> [u8] fails { RlpError } {
+    let slice: [u8] = r.read_bytes_view()?
+    let ok: Result<(), std.Malformed> = try { std.bytes.validate_utf8(slice)? }
+    if ok.is_err() {
+        fail .Custom { code: CUSTOM_INVALID_UTF8 }
+    }
+    slice
+}
+
+/// Decode the next RLP byte string as an owned UTF-8 `str`.
+/// Fails `Custom { code: CUSTOM_INVALID_UTF8 }` on invalid UTF-8.
+@inline(always)
+pub fn RlpReader.read_str(mut r: RlpReader) -> str fails { RlpError } {
+    let slice: [u8] = r.read_bytes_view()?
+    let res: Result<str, std.Malformed> = try { std.bytes.to_str(slice)? }
+    match res {
+        .Ok(s) => s,
+        .Err(_) => fail .Custom { code: CUSTOM_INVALID_UTF8 },
+    }
+}
+
+/// Decode a fixed 20-byte Ethereum Address (`[u8; 20]`).
+/// Fast-paths the canonical single-byte header `0x94` (`0x80 + 20`).
+@inline(always)
+pub fn RlpReader.read_fixed_20(mut r: RlpReader) -> [u8; 20] fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n && r.src[p] == 0x94u8 && n - p >= 21u64 {
+        let out: [u8; 20] = [0u8; 20]
+        let _ = std.slice.copy_bytes(mut out, r.src[p + 1u64..p + 21u64])
+        r.pos = p + 21u64
+        return out
+    }
+    let slice: [u8] = r.read_bytes_view()?
+    if slice.len() != 20u64 {
+        fail .UnexpectedLength
+    }
+    let out: [u8; 20] = [0u8; 20]
+    let _ = std.slice.copy_bytes(mut out, slice)
+    out
+}
+
+/// Decode a fixed 20-byte Ethereum Address as a zero-copy `[u8]` view (`len == 20`).
+@inline(always)
+pub fn RlpReader.read_fixed_20_view(mut r: RlpReader) -> [u8] fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n && r.src[p] == 0x94u8 && n - p >= 21u64 {
+        r.pos = p + 21u64
+        return r.src[p + 1u64..p + 21u64]
+    }
+    let slice: [u8] = r.read_bytes_view()?
+    if slice.len() != 20u64 {
+        fail .UnexpectedLength
+    }
+    slice
+}
+
+/// Decode a fixed 32-byte Ethereum B256 / Hash (`[u8; 32]`).
+/// Fast-paths the canonical single-byte header `0xA0` (`0x80 + 32`).
+@inline(always)
+pub fn RlpReader.read_fixed_32(mut r: RlpReader) -> [u8; 32] fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n && r.src[p] == 0xA0u8 && n - p >= 33u64 {
+        let out: [u8; 32] = [0u8; 32]
+        let _ = std.slice.copy_bytes(mut out, r.src[p + 1u64..p + 33u64])
+        r.pos = p + 33u64
+        return out
+    }
+    let slice: [u8] = r.read_bytes_view()?
+    if slice.len() != 32u64 {
+        fail .UnexpectedLength
+    }
+    let out: [u8; 32] = [0u8; 32]
+    let _ = std.slice.copy_bytes(mut out, slice)
+    out
+}
+
+/// Decode a fixed 32-byte Ethereum B256 / Hash as a zero-copy `[u8]` view (`len == 32`).
+@inline(always)
+pub fn RlpReader.read_fixed_32_view(mut r: RlpReader) -> [u8] fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n && r.src[p] == 0xA0u8 && n - p >= 33u64 {
+        r.pos = p + 33u64
+        return r.src[p + 1u64..p + 33u64]
+    }
+    let slice: [u8] = r.read_bytes_view()?
+    if slice.len() != 32u64 {
+        fail .UnexpectedLength
+    }
+    slice
+}
+
+// ---------------------------------------------------------------------------
+// Canonical Unsigned Integer Readers (`u8`..`u64`, `U128`, `U256`, `bool`)
+// ---------------------------------------------------------------------------
+
+@inline(always)
+priv fn fold_be_u64(src: [u8], start: u64, count: u64) -> u64 {
+    let v: u64 = 0u64
+    let i: u64 = 0u64
+    while i < count {
+        v = (v << 8u64) | src[start + i].to_u64()
+        i += 1u64
+    }
+    v
+}
+
+/// Slow path for decoding a canonical unsigned integer up to `max_bytes` (`<= 8`) bytes.
+/// Guarantees exact error parity with `alloy-rlp` (`InputTooShort`, `UnexpectedList`,
+/// `NonCanonicalSingleByte`, `NonCanonicalSize`, `Overflow`, `LeadingZero`).
+priv fn read_uint_u64_slow(mut r: RlpReader, max_bytes: u64) -> u64 fails { RlpError } {
+    let payload: [u8] = r.read_bytes_view()?
+    let len: u64 = payload.len()
+    if len > max_bytes {
+        fail .Overflow
+    }
+    if len == 0u64 {
+        return 0u64
+    }
+    if payload[0u64] == 0u8 {
+        fail .LeadingZero
+    }
+    fold_be_u64(payload, 0u64, len)
+}
+
+/// Decode a canonical RLP `u8` (`0x80` -> `0`, `0x01..=0x7F` -> `1..=127`, `0x81 0x80..=0xFF`).
+@inline(always)
+pub fn RlpReader.read_u8(mut r: RlpReader) -> u8 fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n {
+        let b: u8 = r.src[p]
+        if b < EMPTY_STRING_CODE {
+            if b == 0u8 {
+                fail .LeadingZero
+            }
+            r.pos = p + 1u64
+            return b
+        }
+        if b == EMPTY_STRING_CODE {
+            r.pos = p + 1u64
+            return 0u8
+        }
+        if b == 0x81u8 && n - p >= 2u64 {
+            let v: u8 = r.src[p + 1u64]
+            if v < EMPTY_STRING_CODE {
+                fail .NonCanonicalSingleByte
+            }
+            r.pos = p + 2u64
+            return v
+        }
+    }
+    read_uint_u64_slow(mut r, 1u64)?.to_u8()
+}
+
+/// Decode a canonical RLP `bool` (`0x80` -> `false`, `0x01` -> `true`).
+@inline(always)
+pub fn RlpReader.read_bool(mut r: RlpReader) -> bool fails { RlpError } {
+    let v: u8 = r.read_u8()?
+    match v {
+        0u8 => false,
+        1u8 => true,
+        _ => fail .Custom { code: CUSTOM_INVALID_BOOL },
+    }
+}
+
+/// Decode a canonical RLP `u16`.
+@inline(always)
+pub fn RlpReader.read_u16(mut r: RlpReader) -> u16 fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n {
+        let b: u8 = r.src[p]
+        if b < EMPTY_STRING_CODE {
+            if b == 0u8 {
+                fail .LeadingZero
+            }
+            r.pos = p + 1u64
+            return b.to_u16()
+        }
+        if b == EMPTY_STRING_CODE {
+            r.pos = p + 1u64
+            return 0u16
+        }
+        let len: u64 = (b - EMPTY_STRING_CODE).to_u64()
+        if len <= 2u64 && n - p >= 1u64 + len {
+            let first: u8 = r.src[p + 1u64]
+            if len == 1u64 {
+                if first < EMPTY_STRING_CODE {
+                    fail .NonCanonicalSingleByte
+                }
+                r.pos = p + 2u64
+                return first.to_u16()
+            }
+            if first == 0u8 {
+                fail .LeadingZero
+            }
+            let val: u16 = std.bytes.load_u16_be(r.src, p + 1u64)
+            r.pos = p + 3u64
+            return val
+        }
+    }
+    read_uint_u64_slow(mut r, 2u64)?.to_u16()
+}
+
+/// Decode a canonical RLP `u32`.
+@inline(always)
+pub fn RlpReader.read_u32(mut r: RlpReader) -> u32 fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n {
+        let b: u8 = r.src[p]
+        if b < EMPTY_STRING_CODE {
+            if b == 0u8 {
+                fail .LeadingZero
+            }
+            r.pos = p + 1u64
+            return b.to_u32()
+        }
+        if b == EMPTY_STRING_CODE {
+            r.pos = p + 1u64
+            return 0u32
+        }
+        let len: u64 = (b - EMPTY_STRING_CODE).to_u64()
+        if len <= 4u64 && n - p >= 1u64 + len {
+            let first: u8 = r.src[p + 1u64]
+            if len == 1u64 {
+                if first < EMPTY_STRING_CODE {
+                    fail .NonCanonicalSingleByte
+                }
+                r.pos = p + 2u64
+                return first.to_u32()
+            }
+            if first == 0u8 {
+                fail .LeadingZero
+            }
+            let val: u32 = if n - p >= 5u64 {
+                std.bytes.load_u32_be(r.src, p + 1u64) >> (32u32 - (8u32 * len.to_u32()))
+            } else {
+                fold_be_u64(r.src, p + 1u64, len).to_u32()
+            }
+            r.pos = p + 1u64 + len
+            return val
+        }
+    }
+    read_uint_u64_slow(mut r, 4u64)?.to_u32()
+}
+
+/// Decode a canonical RLP `u64`.
+@inline(always)
+pub fn RlpReader.read_u64(mut r: RlpReader) -> u64 fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n {
+        let b: u8 = r.src[p]
+        if b < EMPTY_STRING_CODE {
+            if b == 0u8 {
+                fail .LeadingZero
+            }
+            r.pos = p + 1u64
+            return b.to_u64()
+        }
+        if b == EMPTY_STRING_CODE {
+            r.pos = p + 1u64
+            return 0u64
+        }
+        let len: u64 = (b - EMPTY_STRING_CODE).to_u64()
+        if len <= 8u64 && n - p >= 1u64 + len {
+            let first: u8 = r.src[p + 1u64]
+            if len == 1u64 {
+                if first < EMPTY_STRING_CODE {
+                    fail .NonCanonicalSingleByte
+                }
+                r.pos = p + 2u64
+                return first.to_u64()
+            }
+            if first == 0u8 {
+                fail .LeadingZero
+            }
+            let val: u64 = if n - p >= 9u64 {
+                std.bytes.load_u64_be(r.src, p + 1u64) >> (64u64 - 8u64 * len)
+            } else {
+                fold_be_u64(r.src, p + 1u64, len)
+            }
+            r.pos = p + 1u64 + len
+            return val
+        }
+    }
+    read_uint_u64_slow(mut r, 8u64)?
+}
+
+priv fn read_u128_slow(mut r: RlpReader) -> U128 fails { RlpError } {
+    let payload: [u8] = r.read_bytes_view()?
+    let len: u64 = payload.len()
+    if len > 16u64 {
+        fail .Overflow
+    }
+    if len == 0u64 {
+        return U128.zero()
+    }
+    if payload[0u64] == 0u8 {
+        fail .LeadingZero
+    }
+    if len <= 8u64 {
+        U128 { lo: fold_be_u64(payload, 0u64, len), hi: 0u64 }
+    } else {
+        let hi_len: u64 = len - 8u64
+        U128 {
+            hi: fold_be_u64(payload, 0u64, hi_len),
+            lo: std.bytes.load_u64_be(payload, hi_len),
+        }
+    }
+}
+
+/// Decode a canonical RLP `U128` (minimal big-endian, up to 16 payload bytes).
+@inline(always)
+pub fn RlpReader.read_u128(mut r: RlpReader) -> U128 fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n {
+        let b: u8 = r.src[p]
+        if b < EMPTY_STRING_CODE {
+            if b == 0u8 {
+                fail .LeadingZero
+            }
+            r.pos = p + 1u64
+            return U128 { lo: b.to_u64(), hi: 0u64 }
+        }
+        if b == EMPTY_STRING_CODE {
+            r.pos = p + 1u64
+            return U128.zero()
+        }
+        let len: u64 = (b - EMPTY_STRING_CODE).to_u64()
+        if len <= 16u64 && n - p >= 1u64 + len {
+            let start: u64 = p + 1u64
+            let first: u8 = r.src[start]
+            if len == 1u64 {
+                if first < EMPTY_STRING_CODE {
+                    fail .NonCanonicalSingleByte
+                }
+                r.pos = p + 2u64
+                return U128 { lo: first.to_u64(), hi: 0u64 }
+            }
+            if first == 0u8 {
+                fail .LeadingZero
+            }
+            r.pos = start + len
+            if len <= 8u64 {
+                let lo: u64 = if n - p >= 9u64 {
+                    std.bytes.load_u64_be(r.src, start) >> (64u64 - 8u64 * len)
+                } else {
+                    fold_be_u64(r.src, start, len)
+                }
+                return U128 { lo, hi: 0u64 }
+            }
+            let hi_len: u64 = len - 8u64
+            let hi: u64 = std.bytes.load_u64_be(r.src, start) >> (64u64 - 8u64 * hi_len)
+            let lo: u64 = std.bytes.load_u64_be(r.src, start + hi_len)
+            return U128 { lo, hi }
+        }
+    }
+    read_u128_slow(mut r)?
+}
+
+/// Decode a canonical RLP `U256` (minimal big-endian, up to 32 payload bytes).
+pub fn RlpReader.read_u256(mut r: RlpReader) -> U256 fails { RlpError } {
+    let n: u64 = r.src.len()
+    let p: u64 = r.pos
+    if p < n {
+        let b: u8 = r.src[p]
+        if b < EMPTY_STRING_CODE {
+            if b == 0u8 {
+                fail .LeadingZero
+            }
+            r.pos = p + 1u64
+            return U256.from_u64(b.to_u64())
+        }
+        if b == EMPTY_STRING_CODE {
+            r.pos = p + 1u64
+            return U256.zero()
+        }
+    }
+    let payload: [u8] = r.read_bytes_view()?
+    let len: u64 = payload.len()
+    if len > 32u64 {
+        fail .Overflow
+    }
+    if len == 0u64 {
+        return U256.zero()
+    }
+    if payload[0u64] == 0u8 {
+        fail .LeadingZero
+    }
+    if len <= 8u64 {
+        U256 { w0: fold_be_u64(payload, 0u64, len), w1: 0u64, w2: 0u64, w3: 0u64 }
+    } else if len <= 16u64 {
+        let rem: u64 = len - 8u64
+        U256 {
+            w0: std.bytes.load_u64_be(payload, rem),
+            w1: fold_be_u64(payload, 0u64, rem),
+            w2: 0u64,
+            w3: 0u64,
+        }
+    } else if len <= 24u64 {
+        let rem: u64 = len - 16u64
+        U256 {
+            w0: std.bytes.load_u64_be(payload, rem + 8u64),
+            w1: std.bytes.load_u64_be(payload, rem),
+            w2: fold_be_u64(payload, 0u64, rem),
+            w3: 0u64,
+        }
+    } else {
+        let rem: u64 = len - 24u64
+        U256 {
+            w0: std.bytes.load_u64_be(payload, rem + 16u64),
+            w1: std.bytes.load_u64_be(payload, rem + 8u64),
+            w2: std.bytes.load_u64_be(payload, rem),
+            w3: fold_be_u64(payload, 0u64, rem),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// List Navigation, Raw Items, and Skip
+// ---------------------------------------------------------------------------
+
+/// Decode the next RLP list header, advance `r` past the entire list, and return
+/// a sub-reader strictly delimited to that list's exact payload bytes.
+/// Fails `UnexpectedString` if the next item is a byte string.
+@inline(always)
+pub fn RlpReader.enter_list(mut r: RlpReader) -> RlpReader fails { RlpError } {
+    let hdr: RlpHeader = decode_header(r.src, mut r.pos)?
+    if !hdr.list {
+        fail .UnexpectedString
+    }
+    let start: u64 = r.pos
+    let end: u64 = start + hdr.payload_length
+    r.pos = end
+    RlpReader { src: r.src[start..end], pos: 0u64 }
+}
+
+/// Convenience wrapper returning an `RlpListIter` over the next RLP list item.
+@inline(always)
+pub fn RlpReader.enter_list_iter(mut r: RlpReader) -> RlpListIter fails { RlpError } {
+    let sub: RlpReader = r.enter_list()?
+    RlpListIter { src: sub.src, pos: 0u64 }
+}
+
+/// Read the next item as a zero-copy `RlpRawItem` (header + payload), advancing `r`.
+@inline(always)
+pub fn RlpReader.next_raw_item(mut r: RlpReader) -> RlpRawItem fails { RlpError } {
+    let item_start: u64 = r.pos
+    let hdr: RlpHeader = decode_header(r.src, mut r.pos)?
+    let payload_start: u64 = r.pos
+    let item_end: u64 = payload_start + hdr.payload_length
+    r.pos = item_end
+    RlpRawItem {
+        raw: r.src[item_start..item_end],
+        payload: r.src[payload_start..item_end],
+        is_list: hdr.list,
+    }
+}
+
+/// Skip the next RLP item (string or list) in O(1), validating its header and bounds.
+@inline(always)
+pub fn RlpReader.skip_item(mut r: RlpReader) fails { RlpError } {
+    let hdr: RlpHeader = decode_header(r.src, mut r.pos)?
+    r.pos += hdr.payload_length
+}
+
+// ---------------------------------------------------------------------------
+// RlpListIter (`@derive(Copy)` Zero-Alloc List Element Iterator)
+// ---------------------------------------------------------------------------
+
+/// Zero-allocation `@derive(Copy)` iterator over the encoded items inside an RLP list payload.
+@derive(Copy)
+pub struct RlpListIter {
+    priv src: [u8],
+    priv pos: u64,
+}
+
+/// Construct an `RlpListIter` from an already-unwrapped list payload slice.
+@inline(always)
+pub fn RlpListIter.new(list_payload: [u8]) -> RlpListIter {
+    RlpListIter { src: list_payload, pos: 0u64 }
+}
+
+/// Decode an outer RLP list (requiring exact length with no trailing bytes) and return
+/// an `RlpListIter` over its elements.
+@inline(always)
+pub fn RlpListIter.from_encoded_list(encoded: [u8]) -> RlpListIter fails { RlpError } {
+    let pos: u64 = 0u64
+    let hdr: RlpHeader = decode_header(encoded, mut pos)?
+    if !hdr.list {
+        fail .UnexpectedString
+    }
+    let end: u64 = pos + hdr.payload_length
+    if end != encoded.len() {
+        fail .UnexpectedLength
+    }
+    RlpListIter { src: encoded[pos..end], pos: 0u64 }
+}
+
+/// Return `true` if all elements in the list have been yielded.
+@inline(always)
+pub fn RlpListIter.is_empty(it: RlpListIter) -> bool {
+    it.pos >= it.src.len()
+}
+
+/// Remaining unyielded bytes inside the list payload.
+@inline(always)
+pub fn RlpListIter.remaining(it: RlpListIter) -> [u8] {
+    if it.pos >= it.src.len() { [] } else { it.src[it.pos..it.src.len()] }
+}
+
+/// Yield the next element as a zero-copy `RlpRawItem`, or `.None` at end-of-list.
+@inline(always)
+pub fn RlpListIter.next(mut it: RlpListIter) -> Option<RlpRawItem> fails { RlpError } {
+    if it.pos >= it.src.len() {
+        return .None
+    }
+    let item_start: u64 = it.pos
+    let hdr: RlpHeader = decode_header(it.src, mut it.pos)?
+    let payload_start: u64 = it.pos
+    let item_end: u64 = payload_start + hdr.payload_length
+    it.pos = item_end
+    .Some(RlpRawItem {
+        raw: it.src[item_start..item_end],
+        payload: it.src[payload_start..item_end],
+        is_list: hdr.list,
+    })
+}
+
+/// Yield the next element wrapped in a single-item `RlpReader`, or `.None` at end-of-list.
+@inline(always)
+pub fn RlpListIter.next_reader(mut it: RlpListIter) -> Option<RlpReader> fails { RlpError } {
+    let .Some(item) = it.next()? else { return .None }
+    .Some(RlpReader.new(item.raw))
+}
+
+// ---------------------------------------------------------------------------
+// Iterative Zero-Alloc RLP Validator (No Recursion, No Heap Allocations)
+// ---------------------------------------------------------------------------
+
+/// Iteratively validate one complete canonical RLP item starting at `pos` inside `bytes`,
+/// validating every nested list and byte-string header up to `max_depth` levels deep
+/// without recursion or heap allocations, and advancing `pos` past the validated item.
+///
+/// Nesting depth convention:
+/// - Scalar byte string: depth `0`
+/// - Flat list `[a, b]`: depth `1`
+/// - Nested list `[[a]]`: depth `2`
+pub fn validate_rlp_prefix(bytes: [u8], mut pos: u64, max_depth: u64) fails { RlpError } {
+    let ends: [u64; 256] = [0u64; 256]
+    let hdr: RlpHeader = decode_header(bytes, mut pos)?
+    let root_end: u64 = pos + hdr.payload_length
+    if !hdr.list {
+        pos = root_end
+        return
+    }
+    if max_depth == 0u64 {
+        fail .MaxDepthExceeded { max_depth }
+    }
+    let limit: u64 = if max_depth < VALIDATE_STACK_CAP { max_depth } else { VALIDATE_STACK_CAP }
+    ends[0u64] = root_end
+    let depth: u64 = 1u64
+    while depth > 0u64 {
+        let cur_end: u64 = ends[depth - 1u64]
+        if pos == cur_end {
+            depth -= 1u64
+            continue
+        }
+        let sub: [u8] = bytes[pos..cur_end]
+        let sub_pos: u64 = 0u64
+        let item_hdr: RlpHeader = decode_header(sub, mut sub_pos)?
+        let payload_start: u64 = pos + sub_pos
+        let payload_end: u64 = payload_start + item_hdr.payload_length
+        if item_hdr.list {
+            if depth >= limit {
+                fail .MaxDepthExceeded { max_depth }
+            }
+            ends[depth] = payload_end
+            depth += 1u64
+            pos = payload_start
+        } else {
+            pos = payload_end
+        }
+    }
+    pos = root_end
+}
+
+/// Strictly validate that `bytes` contains exactly one canonical RLP item (with no
+/// trailing bytes) and that every nested header is canonical within `max_depth` levels.
+///
+/// Performs **zero heap allocations** and uses **zero call-stack recursion**.
+pub fn validate_rlp(bytes: [u8], max_depth: u64) fails { RlpError } {
+    let pos: u64 = 0u64
+    validate_rlp_prefix(bytes, mut pos, max_depth)?
+    if pos != bytes.len() {
+        fail .UnexpectedLength
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Generic RLP DOM (`RlpValue`) & Decoder
+// ---------------------------------------------------------------------------
+
+/// Owned generic RLP tree representing either a byte string or a list of `RlpValue`s.
+pub enum RlpValue {
+    /// Canonical RLP byte string payload.
+    Bytes(Vec<u8>)
+    /// Canonical RLP list of child items.
+    List(Vec<RlpValue>)
+}
+
+impl std.Eq for RlpValue {
+    fn eq(a: RlpValue, b: RlpValue) -> bool {
+        match a {
+            .Bytes(ab) => if b is .Bytes(bb) { std.bytes.eq(ab.view_of(), bb.view_of()) } else { false },
+            .List(al) => {
+                let .List(bl) = b else { return false }
+                if al.len() != bl.len() {
+                    return false
+                }
+                let i: u64 = 0u64
+                while i < al.len() {
+                    if !(al[i] == bl[i]) {
+                        return false
+                    }
+                    i += 1u64
+                }
+                true
+            }
+        }
+    }
+}
+
+/// Return `true` if `v` is an `RlpValue.Bytes` variant.
+@inline(always)
+pub fn RlpValue.is_bytes(v: RlpValue) -> bool {
+    v is .Bytes(_)
+}
+
+/// Return `true` if `v` is an `RlpValue.List` variant.
+@inline(always)
+pub fn RlpValue.is_list(v: RlpValue) -> bool {
+    v is .List(_)
+}
+
+priv fn decode_value_inner(mut r: RlpReader, depth: u64, max_depth: u64) -> RlpValue fails { RlpError } {
+    let hdr: RlpHeader = decode_header(r.src, mut r.pos)?
+    let start: u64 = r.pos
+    let end: u64 = start + hdr.payload_length
+    r.pos = end
+    if !hdr.list {
+        let out: Vec<u8> = Vec.with_capacity<u8>(hdr.payload_length)
+        if hdr.payload_length > 0u64 {
+            out.push_bytes(r.src[start..end])
+        }
+        return .Bytes(move out)
+    }
+    if depth >= max_depth {
+        fail .MaxDepthExceeded { max_depth }
+    }
+    let sub: RlpReader = RlpReader { src: r.src[start..end], pos: 0u64 }
+    let items: Vec<RlpValue> = Vec.new<RlpValue>()
+    while !sub.is_empty() {
+        let child: RlpValue = decode_value_inner(mut sub, depth + 1u64, max_depth)?
+        items.push(move child)
+    }
+    .List(move items)
+}
+
+/// Decode a complete RLP item into an owned `RlpValue` tree, enforcing `max_depth`
+/// and rejecting trailing bytes (`UnexpectedLength`).
+pub fn RlpValue.decode_with_max_depth(bytes: [u8], max_depth: u64) -> RlpValue fails { RlpError } {
+    let r: RlpReader = RlpReader.new(bytes)
+    let val: RlpValue = decode_value_inner(mut r, 0u64, max_depth)?
+    r.expect_end()?
+    val
+}
+
+/// Decode a complete RLP item into an owned `RlpValue` tree using `DEFAULT_MAX_DEPTH` (`64`).
+pub fn RlpValue.decode(bytes: [u8]) -> RlpValue fails { RlpError } {
+    RlpValue.decode_with_max_depth(bytes, DEFAULT_MAX_DEPTH)?
+}

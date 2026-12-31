@@ -1,0 +1,660 @@
+/// Comprehensive `RlpReader`, `RlpListIter`, `validate_rlp`, `SliceRlpWriter`,
+/// `RlpWriter`, `RlpValue` DOM, `alloy-rlp 0.3.17` error parity, and Ethereum
+/// BlockHeader + EIP-1559 AccessList round-trip tests (22 tests).
+namespace eth_rlp
+
+test "reader_bool_canonical_and_rejections" {
+    let r0: RlpReader = RlpReader.new([0x80u8])
+    assert !r0.read_bool()? && r0.is_empty()
+
+    let r1: RlpReader = RlpReader.new([0x01u8])
+    assert r1.read_bool()? && r1.is_empty()
+
+    let bad00: RlpReader = RlpReader.new([0x00u8])
+    let e00: Result<bool, RlpError> = try { bad00.read_bool()? }
+    assert e00 == .Err(.LeadingZero)
+
+    let bad02: RlpReader = RlpReader.new([0x02u8])
+    let e02: Result<bool, RlpError> = try { bad02.read_bool()? }
+    assert e02 == .Err(.Custom { code: CUSTOM_INVALID_BOOL })
+
+    let bad_list: RlpReader = RlpReader.new([0xC0u8])
+    let elist: Result<bool, RlpError> = try { bad_list.read_bool()? }
+    assert elist == .Err(.UnexpectedList)
+}
+
+test "reader_u64_alloy_rlp_canonical_and_error_vectors" {
+    // Ported verbatim from alloy-rlp 0.3.17 decode.rs::rlp_u64
+    let r_9: RlpReader = RlpReader.new([0x09u8])
+    assert r_9.read_u64()? == 9u64 && r_9.is_empty()
+
+    let r_0: RlpReader = RlpReader.new([0x80u8])
+    assert r_0.read_u64()? == 0u64 && r_0.is_empty()
+
+    let r_0505: RlpReader = RlpReader.new([0x82u8, 0x05u8, 0x05u8])
+    assert r_0505.read_u64()? == 0x0505u64 && r_0505.is_empty()
+
+    let r_ce: RlpReader = RlpReader.new([0x85u8, 0xCEu8, 0x05u8, 0x05u8, 0x05u8, 0x05u8])
+    assert r_ce.read_u64()? == 0xCE05_0505_05u64 && r_ce.is_empty()
+
+    // Error vectors
+    let e_ovf: Result<u64, RlpError> = try {
+        let r: RlpReader = RlpReader.new([0x8Au8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0x7Cu8])
+        r.read_u64()?
+    }
+    assert e_ovf == .Err(.Overflow)
+
+    let e_short: Result<u64, RlpError> = try {
+        let r: RlpReader = RlpReader.new([0x8Bu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0x7Cu8])
+        r.read_u64()?
+    }
+    assert e_short == .Err(.InputTooShort)
+
+    let e_list: Result<u64, RlpError> = try {
+        let r: RlpReader = RlpReader.new([0xC0u8])
+        r.read_u64()?
+    }
+    assert e_list == .Err(.UnexpectedList)
+
+    let e_lz0: Result<u64, RlpError> = try {
+        let r: RlpReader = RlpReader.new([0x00u8])
+        r.read_u64()?
+    }
+    assert e_lz0 == .Err(.LeadingZero)
+
+    let e_ncsb: Result<u64, RlpError> = try {
+        let r: RlpReader = RlpReader.new([0x81u8, 0x05u8])
+        r.read_u64()?
+    }
+    assert e_ncsb == .Err(.NonCanonicalSingleByte)
+
+    let e_lz2: Result<u64, RlpError> = try {
+        let r: RlpReader = RlpReader.new([0x82u8, 0x00u8, 0xF4u8])
+        r.read_u64()?
+    }
+    assert e_lz2 == .Err(.LeadingZero)
+
+    let e_ncs: Result<u64, RlpError> = try {
+        let r: RlpReader = RlpReader.new([0xB8u8, 0x02u8, 0x00u8, 0x04u8])
+        r.read_u64()?
+    }
+    assert e_ncs == .Err(.NonCanonicalSize)
+}
+
+test "reader_uints_followed_by_trailing_bytes_fast_and_tail_paths" {
+    let tail: [u8; 16] = [0xFFu8, 0xEEu8, 0xDDu8, 0xCCu8, 0xBBu8, 0xAAu8, 0x99u8, 0x88u8, 0x77u8, 0x66u8, 0x55u8, 0x44u8, 0x33u8, 0x22u8, 0x11u8, 0x00u8]
+    let w: RlpWriter = RlpWriter.new()
+    w.write_u8(0x80u8)
+    w.write_u16(0x0505u16)
+    w.write_u32(0xFFCC_B5DDu32)
+    w.write_u64(std.u64.MAX)
+    w.write_u128(U128.from_hi_lo(0x1122_3344_5566_7788u64, 0x99AA_BBCC_DDEE_FF00u64))
+    w.write_raw(tail)
+
+    let r: RlpReader = RlpReader.new(w.view_of())
+    assert r.read_u8()? == 0x80u8
+    assert r.read_u16()? == 0x0505u16
+    assert r.read_u32()? == 0xFFCC_B5DDu32
+    assert r.read_u64()? == std.u64.MAX
+    assert r.read_u128()? == U128.from_hi_lo(0x1122_3344_5566_7788u64, 0x99AA_BBCC_DDEE_FF00u64)
+    assert std.bytes.eq(r.remaining(), tail)
+
+    // Overflow checks for narrower types
+    let r_ovf8: RlpReader = RlpReader.new([0x82u8, 0x05u8, 0x05u8, 0xAAu8])
+    let e8: Result<u8, RlpError> = try { r_ovf8.read_u8()? }
+    assert e8 == .Err(.Overflow)
+
+    let r_ovf32: RlpReader = RlpReader.new([0x88u8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0xAAu8])
+    let e32: Result<u32, RlpError> = try { r_ovf32.read_u32()? }
+    assert e32 == .Err(.Overflow)
+}
+
+test "reader_u128_and_u256_error_cases" {
+    // 17-byte payload -> Overflow for U128
+    let b17: [u8; 18] = [0x91u8, 0x01u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    let r1: RlpReader = RlpReader.new(b17)
+    let e1: Result<U128, RlpError> = try { r1.read_u128()? }
+    assert e1 == .Err(.Overflow)
+
+    // Leading zero in 10-byte U128
+    let b_lz: [u8; 11] = [0x8Au8, 0x00u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8]
+    let r2: RlpReader = RlpReader.new(b_lz)
+    let e2: Result<U128, RlpError> = try { r2.read_u128()? }
+    assert e2 == .Err(.LeadingZero)
+
+    // 33-byte payload -> Overflow for U256
+    let b33: [u8; 34] = [0xA1u8; 34]
+    let r3: RlpReader = RlpReader.new(b33)
+    let e3: Result<U256, RlpError> = try { r3.read_u256()? }
+    assert e3 == .Err(.Overflow)
+
+    // Leading zero 0x00 for U256
+    let r4: RlpReader = RlpReader.new([0x00u8])
+    let e4: Result<U256, RlpError> = try { r4.read_u256()? }
+    assert e4 == .Err(.LeadingZero)
+}
+
+test "reader_bytes_view_zero_copy_and_unexpected_list" {
+    let w: RlpWriter = RlpWriter.new()
+    w.write_bytes([])
+    w.write_bytes([0x00u8])
+    w.write_bytes([0x7Bu8])
+    w.write_bytes([0x80u8])
+    w.write_bytes([0xABu8, 0xBAu8])
+
+    let r: RlpReader = RlpReader.new(w.view_of())
+    assert r.read_bytes_view()?.len() == 0u64
+    assert std.bytes.eq(r.read_bytes_view()?, [0x00u8])
+    assert std.bytes.eq(r.read_bytes_view()?, [0x7Bu8])
+    assert std.bytes.eq(r.read_bytes_view()?, [0x80u8])
+    assert std.bytes.eq(r.read_bytes_view()?, [0xABu8, 0xBAu8])
+    r.expect_end()?
+
+    let rl: RlpReader = RlpReader.new([0xC0u8])
+    let el: Result<[u8], RlpError> = try { rl.read_bytes_view()? }
+    assert el == .Err(.UnexpectedList)
+}
+
+test "reader_fixed_20_and_fixed_32_fast_and_error_paths" {
+    let addr: [u8; 20] = [
+        0xD8u8, 0xDAu8, 0x6Bu8, 0xF2u8, 0x69u8, 0x64u8, 0xAFu8, 0x9Du8, 0x7Eu8, 0xEDu8,
+        0x9Eu8, 0x03u8, 0xE5u8, 0x34u8, 0x15u8, 0xD3u8, 0x7Au8, 0xA9u8, 0x60u8, 0x45u8,
+    ]
+    let hash: [u8; 32] = [0x5Au8; 32]
+
+    let w: RlpWriter = RlpWriter.new()
+    w.write_fixed_20(addr)
+    w.write_fixed_32(hash)
+    assert w.len() == 54u64
+    assert w.view_of()[0u64] == 0x94u8
+    assert w.view_of()[21u64] == 0xA0u8
+
+    let r: RlpReader = RlpReader.new(w.view_of())
+    assert std.bytes.eq(r.read_fixed_20()?, addr)
+    assert std.bytes.eq(r.read_fixed_32()?, hash)
+    r.expect_end()?
+
+    let rv: RlpReader = RlpReader.new(w.view_of())
+    assert std.bytes.eq(rv.read_fixed_20_view()?, addr)
+    assert std.bytes.eq(rv.read_fixed_32_view()?, hash)
+    rv.expect_end()?
+
+    // Wrong length -> UnexpectedLength
+    let r_short20: RlpReader = RlpReader.new([0x93u8; 20])
+    let e20: Result<[u8; 20], RlpError> = try { r_short20.read_fixed_20()? }
+    assert e20 == .Err(.UnexpectedLength)
+
+    // Truncated 0x94 -> InputTooShort
+    let r_trunc20: RlpReader = RlpReader.new([0x94u8, 1u8, 2u8, 3u8])
+    let et20: Result<[u8; 20], RlpError> = try { r_trunc20.read_fixed_20()? }
+    assert et20 == .Err(.InputTooShort)
+
+    // List instead of 32B hash -> UnexpectedList
+    let r_l32: RlpReader = RlpReader.new([0xC0u8])
+    let el32: Result<[u8; 32], RlpError> = try { r_l32.read_fixed_32()? }
+    assert el32 == .Err(.UnexpectedList)
+}
+
+test "reader_str_view_simd_utf8_and_invalid_utf8_rejected" {
+    let w: RlpWriter = RlpWriter.new()
+    w.write_str("")
+    w.write_str("{")
+    w.write_str("Ethereum RLP — olá 世界 🚀")
+
+    let r: RlpReader = RlpReader.new(w.view_of())
+    assert r.read_str_view()?.len() == 0u64
+    assert std.bytes.eq(r.read_str_view()?, [0x7Bu8])
+    let utf8_view: [u8] = r.read_str_view()?
+    assert std.text.from_utf8_slice(utf8_view)? == "Ethereum RLP — olá 世界 🚀"
+    r.expect_end()?
+
+    // Invalid UTF-8 sequences must fail Custom { code: CUSTOM_INVALID_UTF8 }
+    let bad_cases: [Vec<u8>; 4] = [
+        [0x81u8, 0xFFu8],
+        [0x82u8, 0xC3u8, 0x28u8],
+        [0x82u8, 0xC0u8, 0xAFu8],
+        [0x83u8, 0xEDu8, 0xA0u8, 0x80u8],
+    ]
+    for i in 0u64..4u64 {
+        let rb: RlpReader = RlpReader.new(bad_cases[i].view_of())
+        let eb: Result<[u8], RlpError> = try { rb.read_str_view()? }
+        assert eb == .Err(.Custom { code: CUSTOM_INVALID_UTF8 })
+
+        let rs: RlpReader = RlpReader.new(bad_cases[i].view_of())
+        let es: Result<str, RlpError> = try { rs.read_str()? }
+        assert es == .Err(.Custom { code: CUSTOM_INVALID_UTF8 })
+    }
+}
+
+test "reader_enter_list_isolation_and_list_length_mismatch" {
+    // [1, 2, 3] followed by trailing byte 0x09
+    let wire: [u8; 5] = [0xC3u8, 0x01u8, 0x02u8, 0x03u8, 0x09u8]
+    let r: RlpReader = RlpReader.new(wire)
+    let sub: RlpReader = r.enter_list()?
+    // Parent already advanced past the list to 0x09!
+    assert r.position() == 4u64
+    assert r.remaining_len() == 1u64
+
+    assert sub.read_u64()? == 1u64
+    assert sub.read_u64()? == 2u64
+    // Calling finish() before reading 3 must fail ListLengthMismatch
+    let em: Result<(), RlpError> = try { sub.finish()? }
+    assert em == .Err(.ListLengthMismatch { expected: 3u64, got: 2u64 })
+
+    assert sub.read_u64()? == 3u64
+    sub.finish()?
+
+    // Reading past sub-list end must fail InputTooShort (strict isolation from 0x09!)
+    let e_past: Result<u64, RlpError> = try { sub.read_u64()? }
+    assert e_past == .Err(.InputTooShort)
+
+    // Parent can now read the trailing item 0x09
+    assert r.read_u64()? == 9u64
+    r.expect_end()?
+}
+
+test "reader_enter_list_rejects_string" {
+    let r: RlpReader = RlpReader.new([0x83u8, 0x64u8, 0x6Fu8, 0x67u8])
+    let e: Result<RlpReader, RlpError> = try { r.enter_list()? }
+    assert e.is_err()
+    if e is .Err(err) {
+        assert err == .UnexpectedString
+    }
+}
+
+test "reader_next_raw_item_peek_header_and_skip_item" {
+    // [ "cat", [1, 2], "dog" ]
+    let w: RlpWriter = RlpWriter.new()
+    let inner_len: u64 = 2u64
+    let outer_len: u64 = encoded_len_str("cat") + encoded_len_list(inner_len) + encoded_len_str("dog")
+    w.write_list_header(outer_len)
+    w.write_str("cat")
+    w.write_list_header(inner_len)
+    w.write_u64(1u64)
+    w.write_u64(2u64)
+    w.write_str("dog")
+
+    let r: RlpReader = RlpReader.new(w.view_of())
+    let peek: RlpHeader = r.peek_header()?
+    assert peek.list && peek.payload_length == outer_len && r.position() == 0u64
+
+    let sub: RlpReader = r.enter_list()?
+    let item0: RlpRawItem = sub.next_raw_item()?
+    assert !item0.is_list
+    assert std.bytes.eq(item0.payload, [0x63u8, 0x61u8, 0x74u8])
+    assert std.bytes.eq(item0.raw, [0x83u8, 0x63u8, 0x61u8, 0x74u8])
+
+    // Skip the nested list [1, 2] in O(1)
+    sub.skip_item()?
+
+    // Read "dog"
+    assert sub.read_str()? == "dog"
+    sub.finish()?
+}
+
+test "rlp_list_iter_from_encoded_list_and_next_reader" {
+    // [0xBBCCB5, 0xFFC0B5] -> C8 83 BB CC B5 83 FF C0 B5 (alloy-rlp decode.rs::rlp_vectors)
+    let wire: [u8; 9] = [0xC8u8, 0x83u8, 0xBBu8, 0xCCu8, 0xB5u8, 0x83u8, 0xFFu8, 0xC0u8, 0xB5u8]
+    let it: RlpListIter = RlpListIter.from_encoded_list(wire)?
+    let vals: Vec<u64> = Vec.new<u64>()
+    loop {
+        let .Some(item_r) = it.next_reader()? else { break }
+        vals.push(item_r.read_u64()?)
+        item_r.expect_end()?
+    }
+    assert it.is_empty()
+    assert vals.len() == 2u64
+    assert vals[0u64] == 0xBBCCB5u64
+    assert vals[1u64] == 0xFFC0B5u64
+
+    // Trailing byte rejected by from_encoded_list
+    let wire_trail: [u8; 10] = [0xC8u8, 0x83u8, 0xBBu8, 0xCCu8, 0xB5u8, 0x83u8, 0xFFu8, 0xC0u8, 0xB5u8, 0x00u8]
+    let et: Result<RlpListIter, RlpError> = try { RlpListIter.from_encoded_list(wire_trail)? }
+    assert et.is_err()
+}
+
+test "validate_rlp_deep_nesting_and_max_depth" {
+    // Build 40-deep nested empty list: [[[[...[]...]]]]
+    let cur: Vec<u8> = [0xC0u8]
+    for _ in 0u64..39u64 {
+        let w: RlpWriter = RlpWriter.with_capacity(cur.len() + 2u64)
+        w.write_list_header(cur.len())
+        w.write_raw(cur.view_of())
+        cur = w.into_vec()
+    }
+    // Depth is exactly 40
+    validate_rlp(cur.view_of(), 40u64)?
+    validate_rlp(cur.view_of(), 64u64)?
+
+    let e39: Result<(), RlpError> = try { validate_rlp(cur.view_of(), 39u64)? }
+    assert e39 == .Err(.MaxDepthExceeded { max_depth: 39u64 })
+
+    // Scalar byte string succeeds even at max_depth = 0
+    validate_rlp([0x83u8, 0x64u8, 0x6Fu8, 0x67u8], 0u64)?
+    // List fails at max_depth = 0
+    let e0: Result<(), RlpError> = try { validate_rlp([0xC0u8], 0u64)? }
+    assert e0 == .Err(.MaxDepthExceeded { max_depth: 0u64 })
+}
+
+test "validate_rlp_catches_deep_non_canonical_and_truncation" {
+    // [[0x81, 0x05]] -> C3 C2 81 05 (non-canonical single byte inside nested list)
+    let bad_nested: [u8; 4] = [0xC3u8, 0xC2u8, 0x81u8, 0x05u8]
+    let e1: Result<(), RlpError> = try { validate_rlp(bad_nested, 64u64)? }
+    assert e1 == .Err(.NonCanonicalSingleByte)
+
+    // List whose inner item overflows parent list boundary: C2 82 AA (inner claims 2B, only 1B left)
+    let bad_bound: [u8; 3] = [0xC2u8, 0x82u8, 0xAAu8]
+    let e2: Result<(), RlpError> = try { validate_rlp(bad_bound, 64u64)? }
+    assert e2 == .Err(.InputTooShort)
+
+    // Trailing byte after top-level item
+    let trail: [u8; 2] = [0xC0u8, 0x01u8]
+    let e3: Result<(), RlpError> = try { validate_rlp(trail, 64u64)? }
+    assert e3 == .Err(.UnexpectedLength)
+}
+
+test "validate_rlp_prefix_stream_of_multiple_items" {
+    let w: RlpWriter = RlpWriter.new()
+    w.write_str("alpha")
+    w.write_u64(42u64)
+    w.write_list_header(2u64)
+    w.write_u64(1u64)
+    w.write_u64(2u64)
+
+    let pos: u64 = 0u64
+    let count: u64 = 0u64
+    while pos < w.len() {
+        validate_rlp_prefix(w.view_of(), mut pos, 16u64)?
+        count += 1u64
+    }
+    assert count == 3u64 && pos == w.len()
+}
+
+test "slice_writer_and_growable_writer_exact_parity_all_types" {
+    let addr: [u8; 20] = [0x11u8; 20]
+    let hash: [u8; 32] = [0x22u8; 32]
+    let big128: U128 = U128.from_hi_lo(0xDEAD_BEEFu64, 0xCAFE_BABE_1234_5678u64)
+    let big256: U256 = U256.from_be_words(0x01u64, 0x02u64, 0x03u64, 0x04u64)
+
+    let sw: SliceRlpWriter = SliceRlpWriter.new()
+    let buf: [u8; 512] = [0u8; 512]
+    let gw: RlpWriter = RlpWriter.with_capacity(512u64)
+
+    let payload_len: u64 = encoded_len_bool(false)
+        + encoded_len_bool(true)
+        + encoded_len_u8(200u8)
+        + encoded_len_u16(0x1234u16)
+        + encoded_len_u32(0x89AB_CDEFu32)
+        + encoded_len_u64(0x0123_4567_89AB_CDEFu64)
+        + encoded_len_u128(big128)
+        + encoded_len_u256(big256)
+        + encoded_len_fixed_20()
+        + encoded_len_fixed_32()
+        + encoded_len_str("hello eth_rlp")
+
+    sw.write_list_header(mut buf, payload_len)?
+    sw.write_bool(mut buf, false)?
+    sw.write_bool(mut buf, true)?
+    sw.write_u8(mut buf, 200u8)?
+    sw.write_u16(mut buf, 0x1234u16)?
+    sw.write_u32(mut buf, 0x89AB_CDEFu32)?
+    sw.write_u64(mut buf, 0x0123_4567_89AB_CDEFu64)?
+    sw.write_u128(mut buf, big128)?
+    sw.write_u256(mut buf, big256)?
+    sw.write_fixed_20(mut buf, addr)?
+    sw.write_fixed_32(mut buf, hash)?
+    sw.write_str(mut buf, "hello eth_rlp")?
+
+    gw.write_list_header(payload_len)
+    gw.write_bool(false)
+    gw.write_bool(true)
+    gw.write_u8(200u8)
+    gw.write_u16(0x1234u16)
+    gw.write_u32(0x89AB_CDEFu32)
+    gw.write_u64(0x0123_4567_89AB_CDEFu64)
+    gw.write_u128(big128)
+    gw.write_u256(big256)
+    gw.write_fixed_20(addr)
+    gw.write_fixed_32(hash)
+    gw.write_str("hello eth_rlp")
+
+    assert sw.written_len() == encoded_len_list(payload_len)
+    assert sw.written_len() == gw.len()
+    assert std.bytes.eq(buf[0u64..sw.written_len()], gw.view_of())
+
+    validate_rlp(gw.view_of(), 8u64)?
+    let r: RlpReader = RlpReader.new(gw.view_of())
+    let sub: RlpReader = r.enter_list()?
+    assert !sub.read_bool()?
+    assert sub.read_bool()?
+    assert sub.read_u8()? == 200u8
+    assert sub.read_u16()? == 0x1234u16
+    assert sub.read_u32()? == 0x89AB_CDEFu32
+    assert sub.read_u64()? == 0x0123_4567_89AB_CDEFu64
+    assert sub.read_u128()? == big128
+    assert sub.read_u256()? == big256
+    assert std.bytes.eq(sub.read_fixed_20()?, addr)
+    assert std.bytes.eq(sub.read_fixed_32()?, hash)
+    assert sub.read_str()? == "hello eth_rlp"
+    sub.finish()?
+    r.expect_end()?
+}
+
+test "slice_writer_buffer_too_small_and_reset_reuse" {
+    let tiny: [u8; 4] = [0u8; 4]
+    let sw: SliceRlpWriter = SliceRlpWriter.new()
+    let e_addr: Result<(), RlpError> = try { sw.write_fixed_20(mut tiny, [0u8; 20])? }
+    assert e_addr == .Err(.BufferTooSmall { needed: 21u64, available: 4u64 })
+    assert sw.written_len() == 0u64
+
+    let e_hash: Result<(), RlpError> = try { sw.write_fixed_32(mut tiny, [0u8; 32])? }
+    assert e_hash == .Err(.BufferTooSmall { needed: 33u64, available: 4u64 })
+
+    sw.write_u64(mut tiny, 0x1234u64)?
+    assert sw.written_len() == 3u64
+    sw.reset()
+    assert sw.written_len() == 0u64
+    sw.write_str(mut tiny, "hi")?
+    assert sw.written_len() == 3u64
+    assert std.bytes.eq(tiny[0u64..3u64], [0x82u8, 0x68u8, 0x69u8])
+}
+
+test "rlp_writer_clear_and_into_bytes" {
+    let w: RlpWriter = RlpWriter.with_capacity(64u64)
+    assert w.is_empty()
+    w.write_str("first")
+    assert w.len() == 6u64
+    w.clear()
+    assert w.is_empty()
+    w.write_u64(256u64)
+    let b: std.bytes.Bytes = w.into_bytes()
+    assert std.bytes.eq(b.view_of(), [0x82u8, 0x01u8, 0x00u8])
+}
+
+test "rlp_value_dom_nested_roundtrip_and_equality" {
+    let inner_items: Vec<RlpValue> = Vec.new<RlpValue>()
+    inner_items.push(.Bytes([]))
+    inner_items.push(.Bytes([0x42u8]))
+    inner_items.push(.Bytes([0x80u8, 0xFFu8]))
+
+    let root_items: Vec<RlpValue> = Vec.new<RlpValue>()
+    root_items.push(.Bytes([0x63u8, 0x61u8, 0x74u8]))
+    root_items.push(.List(move inner_items))
+    let root: RlpValue = .List(move root_items)
+    assert root.is_list() && !root.is_bytes()
+
+    let wire: Vec<u8> = root.encode()
+    assert wire.len() == root.encoded_len()
+
+    let buf: [u8; 64] = [0u8; 64]
+    let sw: SliceRlpWriter = SliceRlpWriter.new()
+    sw.write_value(mut buf, root)?
+    assert std.bytes.eq(buf[0u64..sw.written_len()], wire.view_of())
+
+    let decoded: RlpValue = RlpValue.decode(wire.view_of())?
+    assert decoded == root
+
+    // Trailing byte rejected
+    let bad: Vec<u8> = wire.clone()
+    bad.push(0x00u8)
+    let e: Result<RlpValue, RlpError> = try { RlpValue.decode(bad.view_of())? }
+    assert e == .Err(.UnexpectedLength)
+}
+
+test "rlp_value_decode_enforces_max_depth" {
+    // [[[]]] -> depth 3
+    let wire: [u8; 3] = [0xC2u8, 0xC1u8, 0xC0u8]
+    let ok3: RlpValue = RlpValue.decode_with_max_depth(wire, 3u64)?
+    assert ok3.is_list()
+    let e2: Result<RlpValue, RlpError> = try { RlpValue.decode_with_max_depth(wire, 2u64)? }
+    assert e2 == .Err(.MaxDepthExceeded { max_depth: 2u64 })
+}
+
+test "list_payload_length_helpers" {
+    let nums: [u64; 4] = [0u64, 1u64, 127u64, 256u64]
+    assert list_u64_payload_length(nums) == 6u64
+    assert list_fixed_32_payload_length(3u64) == 99u64
+}
+
+test "ethereum_block_header_and_eip1559_access_list_roundtrip" {
+    let parent: [u8; 32] = [0x11u8; 32]
+    let ommers: [u8; 32] = [0x22u8; 32]
+    let coinbase: [u8; 20] = [0x33u8; 20]
+    let state: [u8; 32] = [0x44u8; 32]
+    let tx_root: [u8; 32] = [0x55u8; 32]
+    let rcpt_root: [u8; 32] = [0x66u8; 32]
+    let extra: [u8; 16] = [0x67u8, 0x65u8, 0x74u8, 0x68u8, 0x2Fu8, 0x76u8, 0x31u8, 0x2Eu8, 0x31u8, 0x34u8, 0x2Fu8, 0x6Cu8, 0x69u8, 0x6Eu8, 0x75u8, 0x78u8]
+    let base_fee: U128 = U128.from_u64(32_500_000_000u64)
+
+    let to_addr: [u8; 20] = [0xAAu8; 20]
+    let al_addr: [u8; 20] = [0xBBu8; 20]
+    let slot0: [u8; 32] = [0xCCu8; 32]
+    let slot1: [u8; 32] = [0xDDu8; 32]
+    let calldata: [u8; 68] = [0xA9u8; 68]
+    let val_wei: U128 = U128.from_hi_lo(0x0000_0000_0000_0002u64, 0xB5E6_20F4_8000_0000u64)
+
+    let hdr_plen: u64 = 5u64 * encoded_len_fixed_32()
+        + encoded_len_fixed_20()
+        + encoded_len_u64(21_450_001u64)
+        + encoded_len_u64(30_000_000u64)
+        + encoded_len_u64(18_432_100u64)
+        + encoded_len_u64(1_735_689_600u64)
+        + encoded_len_bytes(extra)
+        + encoded_len_u128(base_fee)
+
+    let keys_plen: u64 = list_fixed_32_payload_length(2u64)
+    let al_item_plen: u64 = encoded_len_fixed_20() + encoded_len_list(keys_plen)
+    let al_plen: u64 = encoded_len_list(al_item_plen)
+
+    let tx_plen: u64 = encoded_len_u64(1u64)
+        + encoded_len_u64(42u64)
+        + encoded_len_u128(U128.from_u64(1_500_000_000u64))
+        + encoded_len_u128(U128.from_u64(45_000_000_000u64))
+        + encoded_len_u64(120_000u64)
+        + encoded_len_fixed_20()
+        + encoded_len_u128(val_wei)
+        + encoded_len_bytes(calldata)
+        + encoded_len_list(al_plen)
+
+    let txs_plen: u64 = encoded_len_list(tx_plen)
+    let env_plen: u64 = encoded_len_list(hdr_plen) + encoded_len_list(txs_plen)
+
+    let w: RlpWriter = RlpWriter.with_capacity(encoded_len_list(env_plen))
+    w.write_list_header(env_plen)
+    // Header
+    w.write_list_header(hdr_plen)
+    w.write_fixed_32(parent)
+    w.write_fixed_32(ommers)
+    w.write_fixed_20(coinbase)
+    w.write_fixed_32(state)
+    w.write_fixed_32(tx_root)
+    w.write_fixed_32(rcpt_root)
+    w.write_u64(21_450_001u64)
+    w.write_u64(30_000_000u64)
+    w.write_u64(18_432_100u64)
+    w.write_u64(1_735_689_600u64)
+    w.write_bytes(extra)
+    w.write_u128(base_fee)
+    // Txs
+    w.write_list_header(txs_plen)
+    w.write_list_header(tx_plen)
+    w.write_u64(1u64)
+    w.write_u64(42u64)
+    w.write_u128(U128.from_u64(1_500_000_000u64))
+    w.write_u128(U128.from_u64(45_000_000_000u64))
+    w.write_u64(120_000u64)
+    w.write_fixed_20(to_addr)
+    w.write_u128(val_wei)
+    w.write_bytes(calldata)
+    w.write_list_header(al_plen)
+    w.write_list_header(al_item_plen)
+    w.write_fixed_20(al_addr)
+    w.write_list_header(keys_plen)
+    w.write_fixed_32(slot0)
+    w.write_fixed_32(slot1)
+
+    assert w.len() == encoded_len_list(env_plen)
+    validate_rlp(w.view_of(), 8u64)?
+
+    // Decode & verify every field
+    let r: RlpReader = RlpReader.new(w.view_of())
+    let env_r: RlpReader = r.enter_list()?
+    let hdr_r: RlpReader = env_r.enter_list()?
+    assert std.bytes.eq(hdr_r.read_fixed_32()?, parent)
+    assert std.bytes.eq(hdr_r.read_fixed_32()?, ommers)
+    assert std.bytes.eq(hdr_r.read_fixed_20()?, coinbase)
+    assert std.bytes.eq(hdr_r.read_fixed_32()?, state)
+    assert std.bytes.eq(hdr_r.read_fixed_32()?, tx_root)
+    assert std.bytes.eq(hdr_r.read_fixed_32()?, rcpt_root)
+    assert hdr_r.read_u64()? == 21_450_001u64
+    assert hdr_r.read_u64()? == 30_000_000u64
+    assert hdr_r.read_u64()? == 18_432_100u64
+    assert hdr_r.read_u64()? == 1_735_689_600u64
+    assert std.bytes.eq(hdr_r.read_bytes_view()?, extra)
+    assert hdr_r.read_u128()? == base_fee
+    hdr_r.finish()?
+
+    let txs_r: RlpReader = env_r.enter_list()?
+    let tx_r: RlpReader = txs_r.enter_list()?
+    assert tx_r.read_u64()? == 1u64
+    assert tx_r.read_u64()? == 42u64
+    assert tx_r.read_u128()? == U128.from_u64(1_500_000_000u64)
+    assert tx_r.read_u128()? == U128.from_u64(45_000_000_000u64)
+    assert tx_r.read_u64()? == 120_000u64
+    assert std.bytes.eq(tx_r.read_fixed_20()?, to_addr)
+    assert tx_r.read_u128()? == val_wei
+    assert std.bytes.eq(tx_r.read_bytes_view()?, calldata)
+    let al_r: RlpReader = tx_r.enter_list()?
+    let item_r: RlpReader = al_r.enter_list()?
+    assert std.bytes.eq(item_r.read_fixed_20()?, al_addr)
+    let keys_r: RlpReader = item_r.enter_list()?
+    assert std.bytes.eq(keys_r.read_fixed_32()?, slot0)
+    assert std.bytes.eq(keys_r.read_fixed_32()?, slot1)
+    keys_r.finish()?
+    item_r.finish()?
+    al_r.finish()?
+    tx_r.finish()?
+    txs_r.finish()?
+    env_r.finish()?
+    r.expect_end()?
+}
+
+test "reader_raw_item_list_helpers" {
+    // [10, [20, 30]]
+    let wire: [u8; 5] = [0xC4u8, 0x0Au8, 0xC2u8, 0x14u8, 0x1Eu8]
+    let it: RlpListIter = RlpListIter.from_encoded_list(wire)?
+    let .Some(i0) = it.next()? else { assert false; return }
+    assert !i0.is_list
+    let r0: RlpReader = i0.as_reader()
+    assert r0.read_u64()? == 10u64
+    let e_not_list: Result<RlpReader, RlpError> = try { i0.as_list_reader()? }
+    assert e_not_list.is_err()
+
+    let .Some(i1) = it.next()? else { assert false; return }
+    assert i1.is_list
+    let sub_it: RlpListIter = i1.as_list_iter()?
+    let .Some(n0) = sub_it.next_reader()? else { assert false; return }
+    let .Some(n1) = sub_it.next_reader()? else { assert false; return }
+    assert n0.read_u64()? == 20u64 && n1.read_u64()? == 30u64
+    assert sub_it.is_empty()
+}

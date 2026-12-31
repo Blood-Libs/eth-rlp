@@ -1,0 +1,553 @@
+/// Canonical RLP wire writers:
+/// - Zero-allocation `SliceRlpWriter` targeting caller-owned `mut [u8]` buffers
+///   (proven under `@budget(max_heap_allocs: 0)`).
+/// - Growable `RlpWriter` backed by `std.bytes.Bytes`.
+/// - `RlpValue` DOM sizing and encoding helpers (`encoded_len`, `encode`).
+namespace eth_rlp
+
+// ---------------------------------------------------------------------------
+// Zero-Allocation `SliceRlpWriter` (`mut [u8]`)
+// ---------------------------------------------------------------------------
+
+/// Zero-allocation `@derive(Copy, Eq, Show)` RLP encoder writing canonical bytes
+/// directly into a caller-provided `mut [u8]` buffer.
+@derive(Copy, Eq, Show)
+pub struct SliceRlpWriter {
+    pub pos: u64,
+}
+
+/// Create a `SliceRlpWriter` positioned at offset `0`.
+@inline(always)
+pub fn SliceRlpWriter.new() -> SliceRlpWriter {
+    SliceRlpWriter { pos: 0u64 }
+}
+
+/// Number of bytes written so far.
+@inline(always)
+pub fn SliceRlpWriter.written_len(w: SliceRlpWriter) -> u64 {
+    w.pos
+}
+
+/// Reset write cursor to `0` for buffer reuse.
+@inline(always)
+pub fn SliceRlpWriter.reset(mut w: SliceRlpWriter) {
+    w.pos = 0u64
+}
+
+@inline(always)
+priv fn SliceRlpWriter.ensure(w: SliceRlpWriter, out: [u8], need: u64) fails { RlpError } {
+    if w.pos > out.len() || out.len() - w.pos < need {
+        let avail: u64 = if w.pos <= out.len() { out.len() - w.pos } else { 0u64 }
+        fail .BufferTooSmall { needed: need, available: avail }
+    }
+}
+
+@inline(always)
+priv fn SliceRlpWriter.put_u8(mut w: SliceRlpWriter, mut out: [u8], v: u8) fails { RlpError } {
+    w.ensure(out, 1u64)?
+    out[w.pos] = v
+    w.pos += 1u64
+}
+
+@inline(always)
+priv fn SliceRlpWriter.put_be_u64_trimmed(mut w: SliceRlpWriter, mut out: [u8], v: u64, count: u64) {
+    let i: u64 = 0u64
+    while i < count {
+        let shift: u64 = (count - 1u64 - i) * 8u64
+        out[w.pos + i] = ((v >> shift) & 0xFFu64).to_u8()
+        i += 1u64
+    }
+    w.pos += count
+}
+
+/// Write an explicit `RlpHeader` into `out`.
+@inline(always)
+pub fn SliceRlpWriter.write_header(mut w: SliceRlpWriter, mut out: [u8], hdr: RlpHeader) fails { RlpError } {
+    let n: u64 = encode_header_into(hdr, mut out, w.pos)?
+    w.pos += n
+}
+
+/// Write an RLP list header for a list whose concatenated element bytes have length `payload_len`.
+@inline(always)
+pub fn SliceRlpWriter.write_list_header(mut w: SliceRlpWriter, mut out: [u8], payload_len: u64) fails { RlpError } {
+    let n: u64 = encode_header_into(RlpHeader { list: true, payload_length: payload_len }, mut out, w.pos)?
+    w.pos += n
+}
+
+/// Write a canonical RLP `bool` (`true` -> `0x01`, `false` -> `0x80`).
+@inline(always)
+pub fn SliceRlpWriter.write_bool(mut w: SliceRlpWriter, mut out: [u8], v: bool) fails { RlpError } {
+    w.put_u8(mut out, if v { 0x01u8 } else { EMPTY_STRING_CODE })?
+}
+
+/// Write a canonical RLP `u8`.
+@inline(always)
+pub fn SliceRlpWriter.write_u8(mut w: SliceRlpWriter, mut out: [u8], v: u8) fails { RlpError } {
+    if v == 0u8 {
+        w.put_u8(mut out, EMPTY_STRING_CODE)?
+    } else if v < EMPTY_STRING_CODE {
+        w.put_u8(mut out, v)?
+    } else {
+        w.ensure(out, 2u64)?
+        out[w.pos] = 0x81u8
+        out[w.pos + 1u64] = v
+        w.pos += 2u64
+    }
+}
+
+/// Write a canonical RLP `u16`.
+@inline(always)
+pub fn SliceRlpWriter.write_u16(mut w: SliceRlpWriter, mut out: [u8], v: u16) fails { RlpError } {
+    if v == 0u16 {
+        w.put_u8(mut out, EMPTY_STRING_CODE)?
+    } else if v < 0x80u16 {
+        w.put_u8(mut out, v.to_u8())?
+    } else if v <= 0xFFu16 {
+        w.ensure(out, 2u64)?
+        out[w.pos] = 0x81u8
+        out[w.pos + 1u64] = v.to_u8()
+        w.pos += 2u64
+    } else {
+        w.ensure(out, 3u64)?
+        out[w.pos] = 0x82u8
+        std.bytes.store_u16_be_slice(mut out, w.pos + 1u64, v)
+        w.pos += 3u64
+    }
+}
+
+/// Write a canonical RLP `u32`.
+@inline(always)
+pub fn SliceRlpWriter.write_u32(mut w: SliceRlpWriter, mut out: [u8], v: u32) fails { RlpError } {
+    if v == 0u32 {
+        w.put_u8(mut out, EMPTY_STRING_CODE)?
+    } else if v < 0x80u32 {
+        w.put_u8(mut out, v.to_u8())?
+    } else {
+        let len: u64 = 4u64 - (v.leading_zeros().to_u64() >> 3u64)
+        w.ensure(out, 1u64 + len)?
+        out[w.pos] = EMPTY_STRING_CODE + len.to_u8()
+        w.pos += 1u64
+        w.put_be_u64_trimmed(mut out, v.to_u64(), len)
+    }
+}
+
+/// Write a canonical RLP `u64`.
+@inline(always)
+pub fn SliceRlpWriter.write_u64(mut w: SliceRlpWriter, mut out: [u8], v: u64) fails { RlpError } {
+    if v == 0u64 {
+        w.put_u8(mut out, EMPTY_STRING_CODE)?
+    } else if v < 0x80u64 {
+        w.put_u8(mut out, v.to_u8())?
+    } else {
+        let len: u64 = 8u64 - (v.leading_zeros() >> 3u64)
+        w.ensure(out, 1u64 + len)?
+        out[w.pos] = EMPTY_STRING_CODE + len.to_u8()
+        w.pos += 1u64
+        w.put_be_u64_trimmed(mut out, v, len)
+    }
+}
+
+/// Write a canonical RLP `U128`.
+@inline(always)
+pub fn SliceRlpWriter.write_u128(mut w: SliceRlpWriter, mut out: [u8], v: U128) fails { RlpError } {
+    if v.hi == 0u64 {
+        w.write_u64(mut out, v.lo)?
+        return
+    }
+    let hi_len: u64 = 8u64 - (v.hi.leading_zeros() >> 3u64)
+    let total_bytes: u64 = hi_len + 8u64
+    w.ensure(out, 1u64 + total_bytes)?
+    out[w.pos] = EMPTY_STRING_CODE + total_bytes.to_u8()
+    w.pos += 1u64
+    w.put_be_u64_trimmed(mut out, v.hi, hi_len)
+    std.bytes.store_u64_be_slice(mut out, w.pos, v.lo)
+    w.pos += 8u64
+}
+
+/// Write a canonical RLP `U256`.
+pub fn SliceRlpWriter.write_u256(mut w: SliceRlpWriter, mut out: [u8], v: U256) fails { RlpError } {
+    if v.w3 == 0u64 && v.w2 == 0u64 {
+        w.write_u128(mut out, U128 { lo: v.w0, hi: v.w1 })?
+        return
+    }
+    if v.w3 == 0u64 {
+        let w2_len: u64 = 8u64 - (v.w2.leading_zeros() >> 3u64)
+        let total: u64 = w2_len + 16u64
+        w.ensure(out, 1u64 + total)?
+        out[w.pos] = EMPTY_STRING_CODE + total.to_u8()
+        w.pos += 1u64
+        w.put_be_u64_trimmed(mut out, v.w2, w2_len)
+        std.bytes.store_u64_be_slice(mut out, w.pos, v.w1)
+        std.bytes.store_u64_be_slice(mut out, w.pos + 8u64, v.w0)
+        w.pos += 16u64
+        return
+    }
+    let w3_len: u64 = 8u64 - (v.w3.leading_zeros() >> 3u64)
+    let total: u64 = w3_len + 24u64
+    w.ensure(out, 1u64 + total)?
+    out[w.pos] = EMPTY_STRING_CODE + total.to_u8()
+    w.pos += 1u64
+    w.put_be_u64_trimmed(mut out, v.w3, w3_len)
+    std.bytes.store_u64_be_slice(mut out, w.pos, v.w2)
+    std.bytes.store_u64_be_slice(mut out, w.pos + 8u64, v.w1)
+    std.bytes.store_u64_be_slice(mut out, w.pos + 16u64, v.w0)
+    w.pos += 24u64
+}
+
+/// Write a canonical RLP byte string.
+@inline(always)
+pub fn SliceRlpWriter.write_bytes(mut w: SliceRlpWriter, mut out: [u8], src: [u8]) fails { RlpError } {
+    let n: u64 = src.len()
+    if n == 1u64 && src[0u64] < EMPTY_STRING_CODE {
+        w.put_u8(mut out, src[0u64])?
+        return
+    }
+    let hdr_len: u64 = length_of_length(n)
+    w.ensure(out, hdr_len + n)?
+    let written_hdr: u64 = encode_header_into(RlpHeader { list: false, payload_length: n }, mut out, w.pos)?
+    w.pos += written_hdr
+    if n > 0u64 {
+        let _ = std.slice.copy_bytes(mut out[w.pos..w.pos + n], src)
+        w.pos += n
+    }
+}
+
+/// Write a fixed 20-byte Ethereum Address (`0x94` + 20 bytes).
+@inline(always)
+pub fn SliceRlpWriter.write_fixed_20(mut w: SliceRlpWriter, mut out: [u8], addr: [u8; 20]) fails { RlpError } {
+    w.ensure(out, 21u64)?
+    out[w.pos] = 0x94u8
+    let _ = std.slice.copy_bytes(mut out[w.pos + 1u64..w.pos + 21u64], addr)
+    w.pos += 21u64
+}
+
+/// Write a fixed 32-byte Ethereum B256 / Hash (`0xA0` + 32 bytes).
+@inline(always)
+pub fn SliceRlpWriter.write_fixed_32(mut w: SliceRlpWriter, mut out: [u8], hash: [u8; 32]) fails { RlpError } {
+    w.ensure(out, 33u64)?
+    out[w.pos] = 0xA0u8
+    let _ = std.slice.copy_bytes(mut out[w.pos + 1u64..w.pos + 33u64], hash)
+    w.pos += 33u64
+}
+
+/// Write a UTF-8 `str` as a canonical RLP byte string.
+@inline(always)
+pub fn SliceRlpWriter.write_str(mut w: SliceRlpWriter, mut out: [u8], s: str) fails { RlpError } {
+    let sb: [u8] = s
+    w.write_bytes(mut out, sb)?
+}
+
+/// Append pre-encoded raw RLP bytes verbatim into `out`.
+@inline(always)
+pub fn SliceRlpWriter.write_raw(mut w: SliceRlpWriter, mut out: [u8], raw: [u8]) fails { RlpError } {
+    let n: u64 = raw.len()
+    w.ensure(out, n)?
+    if n > 0u64 {
+        let _ = std.slice.copy_bytes(mut out[w.pos..w.pos + n], raw)
+        w.pos += n
+    }
+}
+
+/// Encode an `RlpValue` DOM tree into `out`.
+pub fn SliceRlpWriter.write_value(mut w: SliceRlpWriter, mut out: [u8], val: RlpValue) fails { RlpError } {
+    match val {
+        .Bytes(b) => w.write_bytes(mut out, b.view_of())?,
+        .List(items) => {
+            let plen: u64 = list_values_payload_length(items)
+            w.write_list_header(mut out, plen)?
+            let i: u64 = 0u64
+            while i < items.len() {
+                w.write_value(mut out, items[i])?
+                i += 1u64
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Growable `RlpWriter` (`std.bytes.Bytes`)
+// ---------------------------------------------------------------------------
+
+/// Growable canonical RLP encoder backed by `std.bytes.Bytes`.
+pub struct RlpWriter {
+    priv buf: std.bytes.Bytes,
+}
+
+/// Create an empty `RlpWriter`.
+pub fn RlpWriter.new() -> RlpWriter {
+    RlpWriter { buf: std.bytes.Bytes.new() }
+}
+
+/// Create an empty `RlpWriter` pre-allocated for `cap` bytes.
+pub fn RlpWriter.with_capacity(cap: u64) -> RlpWriter {
+    RlpWriter { buf: std.bytes.Bytes.with_capacity(cap) }
+}
+
+/// Number of encoded bytes currently buffered.
+@inline(always)
+pub fn RlpWriter.len(w: RlpWriter) -> u64 {
+    w.buf.len()
+}
+
+/// Return `true` when no bytes have been written.
+@inline(always)
+pub fn RlpWriter.is_empty(w: RlpWriter) -> bool {
+    w.buf.is_empty()
+}
+
+/// Clear buffered bytes while retaining heap capacity for reuse.
+@inline(always)
+pub fn RlpWriter.clear(mut w: RlpWriter) {
+    w.buf.clear()
+}
+
+/// Borrow the encoded bytes written so far.
+@inline(always)
+pub fn RlpWriter.view_of(w: RlpWriter) -> [u8] {
+    w.buf.view_of()
+}
+
+/// Consume the writer and return its underlying `Vec<u8>` without copying.
+pub fn RlpWriter.into_vec(move w: RlpWriter) -> Vec<u8> {
+    w.buf.into_vec()
+}
+
+/// Consume the writer and return its underlying `std.bytes.Bytes`.
+pub fn RlpWriter.into_bytes(move w: RlpWriter) -> std.bytes.Bytes {
+    w.buf
+}
+
+@inline(always)
+priv fn RlpWriter.push_be_u64_trimmed(mut w: RlpWriter, v: u64, count: u64) {
+    let i: u64 = 0u64
+    while i < count {
+        let shift: u64 = (count - 1u64 - i) * 8u64
+        w.buf.push_byte(((v >> shift) & 0xFFu64).to_u8())
+        i += 1u64
+    }
+}
+
+/// Write an explicit `RlpHeader`.
+@inline(always)
+pub fn RlpWriter.write_header(mut w: RlpWriter, hdr: RlpHeader) {
+    let plen: u64 = hdr.payload_length
+    if plen < 56u64 {
+        let code: u8 = if hdr.list { EMPTY_LIST_CODE } else { EMPTY_STRING_CODE }
+        w.buf.push_byte(code + plen.to_u8())
+        return
+    }
+    let len_bytes: u64 = 8u64 - (plen.leading_zeros() >> 3u64)
+    let base: u8 = if hdr.list { LONG_LIST_BASE } else { LONG_STRING_BASE }
+    w.buf.push_byte(base + len_bytes.to_u8())
+    w.push_be_u64_trimmed(plen, len_bytes)
+}
+
+/// Write an RLP list header for a list whose concatenated element bytes have length `payload_len`.
+@inline(always)
+pub fn RlpWriter.write_list_header(mut w: RlpWriter, payload_len: u64) {
+    w.write_header(RlpHeader { list: true, payload_length: payload_len })
+}
+
+/// Write a canonical RLP `bool` (`true` -> `0x01`, `false` -> `0x80`).
+@inline(always)
+pub fn RlpWriter.write_bool(mut w: RlpWriter, v: bool) {
+    w.buf.push_byte(if v { 0x01u8 } else { EMPTY_STRING_CODE })
+}
+
+/// Write a canonical RLP `u8`.
+@inline(always)
+pub fn RlpWriter.write_u8(mut w: RlpWriter, v: u8) {
+    if v == 0u8 {
+        w.buf.push_byte(EMPTY_STRING_CODE)
+    } else if v < EMPTY_STRING_CODE {
+        w.buf.push_byte(v)
+    } else {
+        w.buf.push_byte(0x81u8)
+        w.buf.push_byte(v)
+    }
+}
+
+/// Write a canonical RLP `u16`.
+@inline(always)
+pub fn RlpWriter.write_u16(mut w: RlpWriter, v: u16) {
+    if v == 0u16 {
+        w.buf.push_byte(EMPTY_STRING_CODE)
+    } else if v < 0x80u16 {
+        w.buf.push_byte(v.to_u8())
+    } else if v <= 0xFFu16 {
+        w.buf.push_byte(0x81u8)
+        w.buf.push_byte(v.to_u8())
+    } else {
+        w.buf.push_byte(0x82u8)
+        w.buf.push_u16_be(v)
+    }
+}
+
+/// Write a canonical RLP `u32`.
+@inline(always)
+pub fn RlpWriter.write_u32(mut w: RlpWriter, v: u32) {
+    if v == 0u32 {
+        w.buf.push_byte(EMPTY_STRING_CODE)
+    } else if v < 0x80u32 {
+        w.buf.push_byte(v.to_u8())
+    } else {
+        let len: u64 = 4u64 - (v.leading_zeros().to_u64() >> 3u64)
+        w.buf.push_byte(EMPTY_STRING_CODE + len.to_u8())
+        w.push_be_u64_trimmed(v.to_u64(), len)
+    }
+}
+
+/// Write a canonical RLP `u64`.
+@inline(always)
+pub fn RlpWriter.write_u64(mut w: RlpWriter, v: u64) {
+    if v == 0u64 {
+        w.buf.push_byte(EMPTY_STRING_CODE)
+    } else if v < 0x80u64 {
+        w.buf.push_byte(v.to_u8())
+    } else {
+        let len: u64 = 8u64 - (v.leading_zeros() >> 3u64)
+        w.buf.push_byte(EMPTY_STRING_CODE + len.to_u8())
+        w.push_be_u64_trimmed(v, len)
+    }
+}
+
+/// Write a canonical RLP `U128`.
+@inline(always)
+pub fn RlpWriter.write_u128(mut w: RlpWriter, v: U128) {
+    if v.hi == 0u64 {
+        w.write_u64(v.lo)
+        return
+    }
+    let hi_len: u64 = 8u64 - (v.hi.leading_zeros() >> 3u64)
+    w.buf.push_byte(EMPTY_STRING_CODE + (hi_len + 8u64).to_u8())
+    w.push_be_u64_trimmed(v.hi, hi_len)
+    w.buf.push_u64_be(v.lo)
+}
+
+/// Write a canonical RLP `U256`.
+pub fn RlpWriter.write_u256(mut w: RlpWriter, v: U256) {
+    if v.w3 == 0u64 && v.w2 == 0u64 {
+        w.write_u128(U128 { lo: v.w0, hi: v.w1 })
+        return
+    }
+    if v.w3 == 0u64 {
+        let w2_len: u64 = 8u64 - (v.w2.leading_zeros() >> 3u64)
+        w.buf.push_byte(EMPTY_STRING_CODE + (w2_len + 16u64).to_u8())
+        w.push_be_u64_trimmed(v.w2, w2_len)
+        w.buf.push_u64_be(v.w1)
+        w.buf.push_u64_be(v.w0)
+        return
+    }
+    let w3_len: u64 = 8u64 - (v.w3.leading_zeros() >> 3u64)
+    w.buf.push_byte(EMPTY_STRING_CODE + (w3_len + 24u64).to_u8())
+    w.push_be_u64_trimmed(v.w3, w3_len)
+    w.buf.push_u64_be(v.w2)
+    w.buf.push_u64_be(v.w1)
+    w.buf.push_u64_be(v.w0)
+}
+
+/// Write a canonical RLP byte string.
+@inline(always)
+pub fn RlpWriter.write_bytes(mut w: RlpWriter, src: [u8]) {
+    let n: u64 = src.len()
+    if n == 1u64 && src[0u64] < EMPTY_STRING_CODE {
+        w.buf.push_byte(src[0u64])
+        return
+    }
+    w.write_header(RlpHeader { list: false, payload_length: n })
+    if n > 0u64 {
+        w.buf.push_bytes(src)
+    }
+}
+
+/// Write a fixed 20-byte Ethereum Address (`0x94` + 20 bytes).
+@inline(always)
+pub fn RlpWriter.write_fixed_20(mut w: RlpWriter, addr: [u8; 20]) {
+    w.buf.push_byte(0x94u8)
+    w.buf.push_bytes(addr)
+}
+
+/// Write a fixed 32-byte Ethereum B256 / Hash (`0xA0` + 32 bytes).
+@inline(always)
+pub fn RlpWriter.write_fixed_32(mut w: RlpWriter, hash: [u8; 32]) {
+    w.buf.push_byte(0xA0u8)
+    w.buf.push_bytes(hash)
+}
+
+/// Write a UTF-8 `str` as a canonical RLP byte string.
+@inline(always)
+pub fn RlpWriter.write_str(mut w: RlpWriter, s: str) {
+    let sb: [u8] = s
+    w.write_bytes(sb)
+}
+
+/// Append pre-encoded raw RLP bytes verbatim.
+@inline(always)
+pub fn RlpWriter.write_raw(mut w: RlpWriter, raw: [u8]) {
+    if raw.len() > 0u64 {
+        w.buf.push_bytes(raw)
+    }
+}
+
+/// Encode an `RlpValue` DOM tree into the writer.
+pub fn RlpWriter.write_value(mut w: RlpWriter, val: RlpValue) {
+    match val {
+        .Bytes(b) => w.write_bytes(b.view_of()),
+        .List(items) => {
+            let plen: u64 = list_values_payload_length(items)
+            w.write_list_header(plen)
+            let i: u64 = 0u64
+            while i < items.len() {
+                w.write_value(items[i])
+                i += 1u64
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// List Payload Length & `RlpValue` Encoding Helpers
+// ---------------------------------------------------------------------------
+
+/// Compute the concatenated encoded payload length of a slice of `RlpValue` elements.
+pub fn list_values_payload_length(items: [RlpValue]) -> u64 {
+    let total: u64 = 0u64
+    let i: u64 = 0u64
+    while i < items.len() {
+        total += items[i].encoded_len()
+        i += 1u64
+    }
+    total
+}
+
+/// Compute the concatenated encoded payload length of a slice of `u64` elements.
+pub fn list_u64_payload_length(items: [u64]) -> u64 {
+    let total: u64 = 0u64
+    let i: u64 = 0u64
+    while i < items.len() {
+        total += encoded_len_u64(items[i])
+        i += 1u64
+    }
+    total
+}
+
+/// Compute the concatenated encoded payload length of a slice of fixed 32-byte hashes.
+@inline(always)
+pub fn list_fixed_32_payload_length(count: u64) -> u64 {
+    count * 33u64
+}
+
+/// Compute the exact canonical RLP encoded byte length of `val`.
+pub fn RlpValue.encoded_len(val: RlpValue) -> u64 {
+    match val {
+        .Bytes(b) => encoded_len_bytes(b.view_of()),
+        .List(items) => encoded_len_list(list_values_payload_length(items)),
+    }
+}
+
+/// Encode `val` into a freshly allocated canonical RLP `Vec<u8>`.
+pub fn RlpValue.encode(val: RlpValue) -> Vec<u8> {
+    let w: RlpWriter = RlpWriter.with_capacity(val.encoded_len())
+    w.write_value(val)
+    w.into_vec()
+}
