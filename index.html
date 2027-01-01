@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>eth-rlp | Blood-Libs Pure Blood Library</title>
+  <meta name="description" content="eth-rlp (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Ethereum Yellow Paper Appendix B RLP binary codec: strict canonical headers, U12">
+  <link rel="canonical" href="https://blood-libs.github.io/eth-rlp/">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Blood-Libs">
+  <meta property="og:title" content="eth-rlp | Blood-Libs Pure Blood Library">
+  <meta property="og:description" content="eth-rlp (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Ethereum Yellow Paper Appendix B RLP binary codec: strict canonical headers, U12">
+  <meta property="og:url" content="https://blood-libs.github.io/eth-rlp/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="eth-rlp | Blood-Libs Pure Blood Library">
+  <meta name="twitter:description" content="eth-rlp (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Ethereum Yellow Paper Appendix B RLP binary codec: strict canonical headers, U12">
+  <script>(function(){try{var t=localStorage.getItem("blood-libs-theme");if(!t){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "eth-rlp", "description": "Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Ethereum Yellow Paper Appendix B RLP binary codec: strict canonical headers, U128/U256, zero-alloc RlpReader/SliceRlpWriter/validate_rlp, RlpValue DOM & 100% alloy-rlp 0.3.17 parity", "version": "v0.1.0", "programmingLanguage": "Blood", "codeRepository": "https://github.com/Blood-Libs/eth-rlp", "url": "https://blood-libs.github.io/eth-rlp/", "license": "https://opensource.org/licenses/Apache-2.0", "keywords": ["blockchain", "blood", "blood-lang", "ethereum", "rlp", "serialization", "wasm32", "zero-alloc", "zero-unsafe"], "dateModified": "2026-12-31"}</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="live-status" class="sr-only" aria-live="polite"></div>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <a class="brand" href="../"><svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161513"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 1 1 7.5 17.5 Z" fill="#9E1B24"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 0 1 16 26.3 Z" fill="#C9333E"/><path d="M16 11 L20 17.2 A4.2 4.2 0 0 1 16 21.8 Z" fill="#F7F6F3" fill-opacity="0.22"/></svg><span>Blood-Libs</span></a>
+        <span class="crumb-sep" aria-hidden="true">/</span><span class="crumb-current">eth-rlp</span>
+      </div>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="#install">Install</a><a href="#benchmarks">Benchmarks</a><a href="#documentation">Docs</a><a href="#api">API</a><a href="#changelog">Changelog</a><a href="https://github.com/Blood-Libs/eth-rlp" rel="noopener">GitHub</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to dark theme">
+          <span class="theme-label">Dark</span>
+        </button>
+        <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation menu">
+          Menu
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    
+    <section class="masthead">
+      <div class="container">
+        <h1>eth-rlp</h1>
+        <p class="masthead-sub">Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Ethereum Yellow Paper Appendix B RLP binary codec: strict canonical headers, U128/U256, zero-alloc RlpReader/SliceRlpWriter/validate_rlp, RlpValue DOM &amp; 100% alloy-rlp 0.3.17 parity</p>
+        <div class="meta-line"><span>Version <strong class="mono">v0.1.0</strong></span><span>License <strong>Apache-2.0</strong></span><span>Purity <strong class="mono">caps: []</strong>, 0 unsafe</span><span>Target <strong class="mono">wasm32-unknown-unknown</strong></span><span>Tests <strong class="tnum">51/51 native passed</strong> (0.88s)</span><span>Upstream <strong>alloy-rlp 0.3.17</strong></span></div>
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/Blood-Libs/eth-rlp" rel="noopener">View source on GitHub</a>
+          <a class="btn-quiet" href="https://github.com/Blood-Libs/eth-rlp/releases/tag/v0.1.0" rel="noopener">Release v0.1.0</a>
+          <a class="btn-quiet" href="../benchmarks/">All benchmarks</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <section class="section" id="install">
+        <h2>Install</h2>
+        <p class="section-lead">Requires Blood <span class="mono">v0.0.26</span>. Core library declares <span class="mono">caps: []</span> and uses zero <span class="mono">unsafe</span> blocks.</p>
+        <div class="install-grid">
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">CLI (blood pkg add)</span>
+              <button type="button" class="copy-btn" data-copy="install-cmd" aria-label="Copy install command">Copy</button>
+            </div>
+            <pre><code id="install-cmd"><span class="tok-kw">blood</span> <span class="tok-kw">pkg</span> <span class="tok-kw">add</span> github:Blood-Libs/eth-rlp@v0.1.0 --name eth_rlp</code></pre>
+          </div>
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">package.blood</span>
+              <button type="button" class="copy-btn" data-copy="pkg-blood-snip" aria-label="Copy package.blood snippet">Copy</button>
+            </div>
+            <pre><code id="pkg-blood-snip"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_app&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [<span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;eth_rlp&quot;</span>, caps: [] }]
+    caps: []
+}</code></pre>
+          </div>
+        </div>
+      </section>
+
+      
+        <section class="section" id="benchmarks">
+          <h2>Benchmarks vs Rust 1.101</h2>
+          <p class="section-lead">Measured on AMD Ryzen 9 9950X3D (Ubuntu 24.04, Blood v0.0.26, rustc 1.101.0) with deterministic fixtures and exact FNV-1a parity checksums. Full suite in <a href="../benchmarks/">Blood-Libs Benchmarks</a>.</p>
+          <div class="bench-grid">
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native x86_64 latency</span>
+                <span class="bench-verdict is-rust">Rust 1.03x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:100.0%"></div></div><span class="bar-val">0.544 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:97.1%"></div></div><span class="bar-val">0.528 ms</span></div>
+              <p class="bench-note">67 iters per sample, 15 ABBA rounds, lower is faster.</p>
+            </div>
+            
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">WASM32 freestanding (Node v22 V8)</span>
+                <span class="bench-verdict is-blood">Blood 1.34x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:74.8%"></div></div><span class="bar-val">0.627 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">0.839 ms</span></div>
+              <p class="bench-note">41 iters per sample, 0 host imports, lower is faster.</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native ELF binary size</span>
+                <span class="bench-verdict is-blood">-38% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:61.7%"></div></div><span class="bar-val">209.0 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">338.4 KiB</span></div>
+              <p class="bench-note">WASM Oz gzip: <strong>7.0 KiB</strong> vs Rust 14.7 KiB (-53%)</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native peak RSS</span>
+                <span class="bench-verdict is-blood">-13% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:86.9%"></div></div><span class="bar-val">1864 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">2144 KiB</span></div>
+              <p class="bench-note">Measured with default overflow traps enabled in Blood.</p>
+            </div>
+          </div>
+          
+          <div class="verify-box">
+            <div><span class="verify-label">Fixture size</span><span class="verify-val">270924 bytes</span></div>
+            <div><span class="verify-label">FNV-1a parity checksum</span><span class="verify-val">7096028924085560030</span></div>
+            <div><span class="verify-label">5x liveness scaling</span><span class="verify-val">Blood 4.98x / Rust 5.02x</span></div>
+            <div style="grid-column: 1 / -1;"><span class="verify-label">Fixture SHA-256</span><span class="verify-val">4ee75e35009eb3b59d979c27d93d57c7b4c24a59e41e42194636c898c11b95bd</span></div>
+          </div>
+          <div class="caveat-box"><strong>Methodology note</strong><p>Rust leads <strong>1.03×</strong> natively (<code>0.544 ms</code> vs <code>0.528 ms</code>) and <strong>Blood is 1.34× faster in WASM32</strong> (-53% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -38% native ELF, and -13% Peak RSS.</p></div>
+        </section>
+
+      <section class="section" id="documentation">
+        <h2>Documentation</h2>
+        <div class="prose"><p>Clean-room, zero-allocation <strong>Ethereum Recursive Length Prefix (RLP)</strong> binary wire codec implementing the complete <strong>Ethereum Yellow Paper Appendix B</strong> specification in pure <strong>Blood <code>v0.0.26</code></strong>, interoperable byte-for-byte with <code>alloy-rlp 0.3.17</code>, <code>go-ethereum</code>, and Ethereum EL/CL nodes.</p>
+<p>Core capabilities:</p>
+<ul><li><strong>Strict Canonical Primitives &amp; Big Integers (<code>header.blood</code>, <code>@derive(Copy)</code> zero-alloc):</strong></li><li>Full <code>RlpError</code> taxonomy (<code>Overflow</code>, <code>LeadingZero</code>, <code>InputTooShort</code>, <code>NonCanonicalSingleByte</code>, <code>NonCanonicalSize</code>, <code>UnexpectedLength</code>, <code>UnexpectedString</code>, <code>UnexpectedList</code>, <code>ListLengthMismatch</code>, <code>Custom</code>, <code>MaxDepthExceeded</code>, <code>BufferTooSmall</code>).</li><li><code>RlpHeader</code> + <code>decode_header</code> strictly enforcing all 5 canonical rules (single byte <code>[0x00..=0x7F]</code>, short string <code>[0x80..=0xB7]</code> rejecting <code>0x81 &lt;0x80</code>, long string <code>[0xB8..=0xBF]</code> and long list <code>[0xF8..=0xFF]</code> rejecting leading zeros and lengths <code>&lt; 56</code>, short list <code>[0xC0..=0xF7]</code>) with overflow-safe bounds checks.</li><li><code>header_length</code>, <code>length_of_length</code>, <code>payload_length_from_length</code>, <code>encode_header_into</code>, and exact <code>encoded_len_*</code> sizing helpers for zero-alloc two-pass list encoding.</li><li>Canonical <code>@derive(Copy, Eq, Show)</code> <code>U128 { lo, hi }</code> and <code>U256 { w0, w1, w2, w3 }</code> minimal big-endian integer types (<code>0</code> -&gt; <code>0x80</code>, zero leading zeros).</li><li><strong>Zero-Alloc Streaming Reader &amp; Iterative Validator (<code>reader.blood</code>, <code>@derive(Copy)</code>):</strong></li><li><code>RlpReader</code> over <code>[u8]</code>: <code>read_bool</code>, <code>read_u8</code>, <code>read_u16</code>, <code>read_u32</code>, <code>read_u64</code>, <code>read_u128</code>, <code>read_u256</code>, <code>read_bytes_view</code> (zero-copy), <code>read_fixed_20</code> / <code>read_fixed_20_view</code> (Ethereum <code>Address</code>), <code>read_fixed_32</code> / <code>read_fixed_32_view</code> (<code>B256</code> / Hash), <code>read_str_view</code> (zero-copy SIMD UTF-8 validation via <code>std.bytes.validate_utf8</code>), <code>read_str</code> (owned <code>str</code>), <code>enter_list</code> (strictly delimited child <code>RlpReader</code>), <code>next_raw_item</code>, <code>skip_item</code>, <code>peek_header</code>, <code>is_empty</code>, <code>finish</code>, and <code>expect_end</code>.</li><li>Zero-alloc <code>RlpListIter</code> (<code>new</code>, <code>from_encoded_list</code>, <code>next</code>, <code>next_reader</code>) and iterative zero-alloc <code>validate_rlp</code> / <code>validate_rlp_prefix</code> (zero call-stack recursion, bounded depth up to <code>256</code> levels on the stack).</li><li>Generic owned <code>RlpValue</code> (<code>Bytes(Vec&lt;u8&gt;)</code> / <code>List(Vec&lt;RlpValue&gt;)</code>) DOM decoder and structural equality.</li><li><strong>Zero-Alloc &amp; Growable Writers (<code>writer.blood</code>):</strong></li><li>Zero-alloc <code>SliceRlpWriter</code> writing directly into caller-owned <code>mut [u8]</code> buffers and growable <code>RlpWriter</code> backed by <code>std.bytes.Bytes</code>, supporting all primitives, <code>U128</code>, <code>U256</code>, <code>Address</code> (<code>[u8; 20]</code>), <code>B256</code> (<code>[u8; 32]</code>), byte slices, UTF-8 strings, list headers, pre-encoded raw slices, and <code>RlpValue</code> trees.</li></ul>
+<p>Design highlights:</p>
+<ul><li><strong>Pure &amp; freestanding:</strong> <code>caps: []</code>, <code>0 unsafe</code>, <code>0 extern service</code>, zero external dependencies (<code>std</code> only) — compiles identically to native LLVM, BIR VM, and freestanding <code>wasm32-unknown-unknown</code> with <strong>0 host imports</strong>.</li><li><strong>Proven zero allocations:</strong> Verified with <code>@budget(max_heap_allocs: 0)</code> across <code>decode_header</code>, <code>encode_header_into</code>, <code>RlpReader</code>, <code>RlpListIter</code>, deep 64-level <code>validate_rlp</code>, <code>SliceRlpWriter</code>, and complete stack-only Ethereum BlockHeader + EIP-1559 Transaction + AccessList round-trips.</li><li><strong>Zero lint findings:</strong> Passes <code>blood check</code>, <code>blood test --engine vm</code> (<code>51</code> tests covering all Yellow Paper vectors, <code>alloy-rlp 0.3.17</code> error parity, <code>@budget(max_heap_allocs: 0)</code> proofs, <code>std.Tape</code> property tests, and zero-trap fuzzing), and <code>blood lint</code> (<code>0 lint findings</code>).</li></ul>
+<h2 id="doc-installation">Installation<a class="heading-anchor" href="#doc-installation" aria-label="Link to section">#</a></h2>
+<p>Add <code>eth_rlp</code> to your <code>package.blood</code>:</p>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-1" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-1"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_eth_node&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [
+        <span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;eth_rlp&quot;</span>, git: <span class="tok-str">&quot;https://github.com/Blood-Libs/eth-rlp&quot;</span>, tag: <span class="tok-str">&quot;v0.1.0&quot;</span>, caps: [] }
+    ]
+    caps: []
+}</code></pre></div>
+<h2 id="doc-quick-start">Quick Start<a class="heading-anchor" href="#doc-quick-start" aria-label="Link to section">#</a></h2>
+<h3 id="doc-zero-alloc-streaming-decode-0-heap-allocations">Zero-Alloc Streaming Decode (<code>0</code> Heap Allocations)<a class="heading-anchor" href="#doc-zero-alloc-streaming-decode-0-heap-allocations" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-2" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-2">eth_rlp.validate_rlp(wire, eth_rlp.DEFAULT_MAX_DEPTH)?
+
+<span class="tok-kw">let</span> r: eth_rlp.RlpReader = eth_rlp.RlpReader.new(wire)
+<span class="tok-kw">let</span> tx: eth_rlp.RlpReader = r.enter_list()?
+<span class="tok-kw">let</span> chain_id: <span class="tok-type">u64</span> = tx.read_u64()?
+<span class="tok-kw">let</span> nonce: <span class="tok-type">u64</span> = tx.read_u64()?
+<span class="tok-kw">let</span> max_priority_fee: eth_rlp.U128 = tx.read_u128()?
+<span class="tok-kw">let</span> max_fee: eth_rlp.U128 = tx.read_u128()?
+<span class="tok-kw">let</span> gas_limit: <span class="tok-type">u64</span> = tx.read_u64()?
+<span class="tok-kw">let</span> to: [<span class="tok-type">u8</span>; <span class="tok-num">20</span>] = tx.read_fixed_20()?
+<span class="tok-kw">let</span> value: eth_rlp.U128 = tx.read_u128()?
+<span class="tok-kw">let</span> calldata: [<span class="tok-type">u8</span>] = tx.read_bytes_view()?
+<span class="tok-kw">let</span> al: eth_rlp.RlpListIter = tx.enter_list_iter()?
+<span class="tok-kw">loop</span> {
+    <span class="tok-kw">let</span> .Some(item) = al.next()? <span class="tok-kw">else</span> { <span class="tok-kw">break</span> }
+    <span class="tok-kw">let</span> _ = item.raw.len()
+}
+tx.finish()?
+r.expect_end()?</code></pre></div>
+<h3 id="doc-zero-alloc-encoding-with-slicerlpwriter">Zero-Alloc Encoding with <code>SliceRlpWriter</code><a class="heading-anchor" href="#doc-zero-alloc-encoding-with-slicerlpwriter" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-3" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-3"><span class="tok-kw">let</span> buf: [<span class="tok-type">u8</span>; <span class="tok-num">256</span>] = [<span class="tok-num">0u8</span>; <span class="tok-num">256</span>]
+<span class="tok-kw">let</span> w: eth_rlp.SliceRlpWriter = eth_rlp.SliceRlpWriter.new()
+<span class="tok-kw">let</span> plen: <span class="tok-type">u64</span> = eth_rlp.encoded_len_str(<span class="tok-str">&quot;cat&quot;</span>) + eth_rlp.encoded_len_str(<span class="tok-str">&quot;dog&quot;</span>)
+w.write_list_header(<span class="tok-kw">mut</span> buf, plen)?
+w.write_str(<span class="tok-kw">mut</span> buf, <span class="tok-str">&quot;cat&quot;</span>)?
+w.write_str(<span class="tok-kw">mut</span> buf, <span class="tok-str">&quot;dog&quot;</span>)?
+<span class="tok-kw">let</span> encoded: [<span class="tok-type">u8</span>] = buf[<span class="tok-num">0u64</span>..w.written_len()]
+<span class="tok-com">// encoded == [0xC8, 0x83, &#x27;c&#x27;, &#x27;a&#x27;, &#x27;t&#x27;, 0x83, &#x27;d&#x27;, &#x27;o&#x27;, &#x27;g&#x27;]</span></code></pre></div>
+<h2 id="doc-parity-coverage-vs-upstream-alloy-rlp-0317-yellow-paper-appendix-b">Parity &amp; Coverage vs Upstream (<code>alloy-rlp 0.3.17</code> / Yellow Paper Appendix B)<a class="heading-anchor" href="#doc-parity-coverage-vs-upstream-alloy-rlp-0317-yellow-paper-appendix-b" aria-label="Link to section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Feature / Area</th><th><code>eth_rlp</code> <code>v0.1.0</code></th><th>Upstream <code>alloy-rlp 0.3.17</code></th><th>Notes</th></tr></thead><tbody><tr><td>Canonical 5-Rule Header Codec</td><td>Complete (<code>RlpHeader</code>, <code>decode_header</code>, <code>encode_header_into</code>)</td><td>Complete (<code>Header::decode</code>, <code>Header::encode</code>)</td><td>Identical error semantics &amp; cursor advancement on malformed inputs</td></tr><tr><td>Unsigned Integers (<code>bool</code>, <code>u8..u64</code>, <code>U128</code>, <code>U256</code>)</td><td>Complete (fast word-load + shift paths, built-in <code>U128</code>/<code>U256</code>)</td><td><code>bool</code>, <code>u8..u128</code>, <code>NonZero*</code> (<code>U256</code> via external <code>ruint</code>)</td><td>Minimal big-endian canonicality (<code>0</code> -&gt; <code>0x80</code>, rejects <code>0x00</code> &amp; leading zeros)</td></tr><tr><td>Fixed Arrays (<code>[u8; 20]</code>, <code>[u8; 32]</code>) &amp; Bytes/UTF-8</td><td>Complete (<code>read_fixed_20</code>, <code>read_fixed_32</code>, <code>read_bytes_view</code>, SIMD <code>read_str_view</code>)</td><td>Complete (<code>[u8; N]</code>, <code>Bytes</code>, <code>BytesMut</code>, <code>Header::decode_str</code>)</td><td>Zero-copy views and fast <code>0x94</code>/<code>0xA0</code> paths</td></tr><tr><td>List Streaming &amp; Raw Item Iteration</td><td>Complete (<code>enter_list</code>, <code>RlpListIter</code>, <code>next_raw_item</code>, <code>skip_item</code>)</td><td>Complete (<code>Rlp</code>, <code>Header::decode_raw</code>, <code>decode_append</code>)</td><td><code>eth_rlp</code> avoids <code>Vec</code> allocation when iterating lists (<code>0</code> alloc)</td></tr><tr><td>Iterative Deep Validation</td><td>Complete (<code>validate_rlp</code>, <code>validate_rlp_prefix</code>, 0 alloc, depth-bounded)</td><td>Via <code>Header::decode_raw</code> (allocates <code>Vec</code> per list)</td><td>Non-recursive stack frame array up to 256 levels</td></tr><tr><td>Writers (Zero-Alloc Slice &amp; Growable)</td><td>Complete (<code>SliceRlpWriter</code> <code>0</code> alloc + <code>RlpWriter</code>)</td><td><code>Encodable::encode(&amp;mut dyn BufMut)</code>, <code>encode_fixed_size</code> (<code>arrayvec</code>)</td><td>Exact <code>encoded_len_*</code> two-pass list sizing</td></tr><tr><td>Generic Tree DOM (<code>RlpValue</code>)</td><td>Complete (<code>RlpValue.Bytes</code> / <code>RlpValue.List</code>, decode/encode/Eq)</td><td>Out of core crate</td><td>Convenient for dynamic/untyped RLP inspection</td></tr><tr><td>Proc-Macro Derive (<code>RlpEncodable</code>/<code>RlpDecodable</code>)</td><td>Explicit zero-alloc reader/writer composition</td><td><code>alloy-rlp-derive</code> proc-macros</td><td>Blood uses explicit <code>RlpReader</code> + <code>SliceRlpWriter</code> without hidden allocations</td></tr><tr><td>Memory Safety &amp; Purity</td><td><code>caps: []</code>, <code>0 unsafe</code>, <code>0</code> external deps</td><td><code>#![no_std]</code> + <code>alloc</code> (<code>bytes</code>), uses <code>unsafe</code> slice loads</td><td>Both compile to freestanding <code>wasm32-unknown-unknown</code> with <code>0</code> host imports</td></tr></tbody></table></div>
+<h2 id="doc-known-limitations">Known Limitations<a class="heading-anchor" href="#doc-known-limitations" aria-label="Link to section">#</a></h2>
+<ul><li><code>eth_rlp</code> <code>v0.1.0</code> intentionally uses explicit <code>RlpReader</code> / <code>SliceRlpWriter</code> composition rather than procedural derive macros; two-pass list length calculation is performed with the <code>encoded_len_*</code> helper functions.</li><li><code>validate_rlp</code> enforces a hard zero-allocation stack cap of <code>VALIDATE_STACK_CAP</code> (<code>256</code>) nesting levels; arbitrarily deeper pathological nesting returns <code>MaxDepthExceeded</code>.</li><li>Typed Ethereum EIP-2718 transaction envelopes (leading type byte <code>0x01</code>/<code>0x02</code>/<code>0x03</code> before the RLP payload) are protocol-layer framing above raw RLP and are easily composed by inspecting/writing the 1-byte type tag before calling <code>RlpReader</code> / <code>SliceRlpWriter</code>.</li></ul>
+<h2 id="doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101">Benchmarks (Blood <code>v0.0.26</code> / pkg <code>v0.1.0</code> vs Rust <code>1.101</code>)<a class="heading-anchor" href="#doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101" aria-label="Link to section">#</a></h2>
+<p>Measured on Linux x86_64 (AMD Ryzen 9 9950X3D, Ubuntu 24.04 Docker, Clang 18.1.3, LLD/<code>wasm-ld</code> 18.1.3, <code>rustc 1.101.0</code>, Node.js v22.24.0 V8, <code>wasm-opt</code> 108, <code>gzip -9 -n</code>) against <code>alloy-rlp</code> 0.3.17 using identical fixtures, identical FNV-1a 64-bit output checksums (<code>7096028924085560030</code>), ABBA interleaving, and <code>5×</code> liveness gates. Full harness and all 280 libraries: <a href="../benchmarks/"><code>Blood-Libs/benchmarks</code></a>.</p>
+<p><strong>Workload:</strong> 271-eth-rlp Benchmark Workload (Ethereum Yellow Paper Appendix B RLP — Decode + Re-Encode Round-Trip)</p>
+<div class="table-wrap"><table><thead><tr><th>Metric</th><th class="num">Blood <code>v0.0.26</code> (<code>0 unsafe</code>)</th><th class="num">Rust <code>1.101</code> (<code>lto=fat</code>)</th><th>Comparison</th></tr></thead><tbody><tr><td><strong>Native x86_64 speed</strong> (median, 15 ABBA)</td><td class="num">0.544 ms/call</td><td class="num">0.528 ms/call</td><td>Rust 1.03× faster</td></tr><tr><td><strong>Native Peak RSS</strong> (<code>/usr/bin/time -v</code>)</td><td class="num">1864 KiB</td><td class="num">2144 KiB</td><td>-13%</td></tr><tr><td><strong>Native ELF binary</strong> (stripped release)</td><td class="num">209.0 KiB</td><td class="num">338.4 KiB</td><td>-38%</td></tr><tr><td><strong>Release build time</strong> (cold)</td><td class="num">2.8s</td><td class="num">5.4s</td><td>1.9× faster Blood build</td></tr><tr><td><strong>WASM32 speed</strong> (Node V8, 0 host imports)</td><td class="num">0.627 ms/call</td><td class="num">0.839 ms/call</td><td><strong>Blood 1.34× faster</strong></td></tr><tr><td><strong>WASM32 <code>speed</code> size</strong> (raw / <code>gzip -9 -n</code>)</td><td class="num">60.2 KiB / <strong>17.0 KiB</strong></td><td class="num">51.4 KiB / 17.2 KiB</td><td>-1% gzip</td></tr><tr><td><strong>WASM32 <code>size + wasm-opt -Oz</code></strong> (raw / gz)</td><td class="num">15.7 KiB / <strong>7.0 KiB</strong></td><td class="num">33.4 KiB / 14.7 KiB</td><td>-53% gzip</td></tr><tr><td><strong>Native LLVM test suite</strong> (<code>--engine native</code>)</td><td class="num"><code>ok listed=0 picked=51 executed=51 passed=51 failed=0 skipped=0 refused=0</code> (0.88s)</td><td class="num">—</td><td>0 failed, 0 refused</td></tr></tbody></table></div>
+<blockquote><p><strong>Honest note:</strong> Rust leads <strong>1.03×</strong> natively (<code>0.544 ms</code> vs <code>0.528 ms</code>) and <strong>Blood is 1.34× faster in WASM32</strong> (-53% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -38% native ELF, and -13% Peak RSS.</p></blockquote>
+<h2 id="doc-credits-license">Credits &amp; License<a class="heading-anchor" href="#doc-credits-license" aria-label="Link to section">#</a></h2>
+<p>Licensed under the <strong>Apache License, Version 2.0</strong> (see <a href="https://github.com/Blood-Libs/eth-rlp/blob/main/LICENSE" rel="noopener"><code>LICENSE</code></a>). Upstream attribution (<code>alloy-rs/rlp</code> <code>0.3.17</code>) and Ethereum Yellow Paper Appendix B references are documented in <a href="https://github.com/Blood-Libs/eth-rlp/blob/main/NOTICE.md" rel="noopener"><code>NOTICE.md</code></a>.</p></div>
+      </section>
+
+      
+    <section class="section" id="api">
+      <h2>API &amp; Modules</h2>
+      <p class="section-lead">7 Blood files, 3,555 LOC, 23 public functions, and 26 public types/constants extracted directly from <span class="mono">main</span>.</p>
+      
+      <div class="toolbar">
+        <div class="field field-search">
+          <label for="mod-search">Filter modules and symbols</label>
+          <input id="mod-search" class="input" type="search" placeholder="Search file path, pub fn, struct, enum..." autocomplete="off">
+        </div>
+      </div>
+      <div class="results-bar">
+        <span id="mod-count">Showing 6 of 6 files</span>
+      </div>
+      <div class="module-list" id="mod-list">
+        <details class="module-row" data-search="header.blood pub fn be_u64_len(n: u64) -&gt; u64 pub fn length_of_length(payload_length: u64) -&gt; u64 pub fn header_length(payload_len: u64, first_byte: u8, is_list: bool) -&gt; u64 pub fn payload_length_from_length(total_len: u64) -&gt; u64 fails pub fn decode_header(buf: [u8], mut pos: u64) -&gt; rlpheader fails pub fn encode_header_into(hdr: rlpheader, mut out: [u8], at: u64) -&gt; u64 fails pub fn encoded_len_bool(_v: bool) -&gt; u64 pub fn encoded_len_u8(v: u8) -&gt; u64 pub fn encoded_len_u16(v: u16) -&gt; u64 pub fn encoded_len_u32(v: u32) -&gt; u64 pub fn encoded_len_u64(v: u64) -&gt; u64 pub fn encoded_len_u128(v: u128) -&gt; u64 pub fn encoded_len_u256(v: u256) -&gt; u64 pub fn encoded_len_bytes(b: [u8]) -&gt; u64 pub fn encoded_len_str(s: str) -&gt; u64 pub fn encoded_len_fixed_20() -&gt; u64 pub fn encoded_len_fixed_32() -&gt; u64 pub fn encoded_len_list(payload_len: u64) -&gt; u64 pub const empty_string_code pub const short_string_max pub const long_string_base pub const long_string_min pub const long_string_max pub const empty_list_code pub const short_list_max pub const long_list_base pub const long_list_min pub const short_max_len pub const default_max_depth pub const validate_stack_cap pub const custom_invalid_bool pub const custom_invalid_utf8 pub const custom_input_too_big pub const custom_non_zero_int pub enum rlperror pub struct rlpheader pub struct u128 pub struct u256"><summary><span class="mod-file">header.blood</span><span class="mod-meta mod-hide-sm">603 LOC</span><span class="mod-meta mod-hide-sm">20 types</span><span class="mod-meta">18 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> EMPTY_STRING_CODE</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> SHORT_STRING_MAX</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> LONG_STRING_BASE</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> LONG_STRING_MIN</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> LONG_STRING_MAX</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> EMPTY_LIST_CODE</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> SHORT_LIST_MAX</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> LONG_LIST_BASE</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> LONG_LIST_MIN</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> SHORT_MAX_LEN</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> DEFAULT_MAX_DEPTH</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> VALIDATE_STACK_CAP</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> CUSTOM_INVALID_BOOL</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> CUSTOM_INVALID_UTF8</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> CUSTOM_INPUT_TOO_BIG</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> CUSTOM_NON_ZERO_INT</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> RlpError</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> RlpHeader</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> U128</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> U256</li></ul><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> be_u64_len(n: <span class="tok-type">u64</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> length_of_length(payload_length: <span class="tok-type">u64</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> header_length(payload_len: <span class="tok-type">u64</span>, first_byte: <span class="tok-type">u8</span>, is_list: <span class="tok-type">bool</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> payload_length_from_length(total_len: <span class="tok-type">u64</span>) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> decode_header(buf: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> pos: <span class="tok-type">u64</span>) -&gt; RlpHeader <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encode_header_into(hdr: RlpHeader, <span class="tok-kw">mut</span> out: [<span class="tok-type">u8</span>], at: <span class="tok-type">u64</span>) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_bool(_v: <span class="tok-type">bool</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_u8(v: <span class="tok-type">u8</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_u16(v: <span class="tok-type">u16</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_u32(v: <span class="tok-type">u32</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_u64(v: <span class="tok-type">u64</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_u128(v: U128) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_u256(v: U256) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_bytes(b: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_str(s: <span class="tok-type">str</span>) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_fixed_20() -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_fixed_32() -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> encoded_len_list(payload_len: <span class="tok-type">u64</span>) -&gt; <span class="tok-type">u64</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/eth-rlp/blob/main/header.blood" rel="noopener">View header.blood on GitHub</a></p></div></details><details class="module-row" data-search="reader.blood pub fn validate_rlp_prefix(bytes: [u8], mut pos: u64, max_depth: u64) pub fn validate_rlp(bytes: [u8], max_depth: u64) pub struct rlprawitem pub struct rlpreader pub struct rlplistiter pub enum rlpvalue"><summary><span class="mod-file">reader.blood</span><span class="mod-meta mod-hide-sm">832 LOC</span><span class="mod-meta mod-hide-sm">4 types</span><span class="mod-meta">2 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> RlpRawItem</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> RlpReader</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> RlpListIter</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> RlpValue</li></ul><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> validate_rlp_prefix(bytes: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> pos: <span class="tok-type">u64</span>, max_depth: <span class="tok-type">u64</span>)</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> validate_rlp(bytes: [<span class="tok-type">u8</span>], max_depth: <span class="tok-type">u64</span>)</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/eth-rlp/blob/main/reader.blood" rel="noopener">View reader.blood on GitHub</a></p></div></details><details class="module-row" data-search="writer.blood pub fn list_values_payload_length(items: [rlpvalue]) -&gt; u64 pub fn list_u64_payload_length(items: [u64]) -&gt; u64 pub fn list_fixed_32_payload_length(count: u64) -&gt; u64 pub struct slicerlpwriter pub struct rlpwriter"><summary><span class="mod-file">writer.blood</span><span class="mod-meta mod-hide-sm">553 LOC</span><span class="mod-meta mod-hide-sm">2 types</span><span class="mod-meta">3 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> SliceRlpWriter</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> RlpWriter</li></ul><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> list_values_payload_length(items: [RlpValue]) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> list_u64_payload_length(items: [<span class="tok-type">u64</span>]) -&gt; <span class="tok-type">u64</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> list_fixed_32_payload_length(count: <span class="tok-type">u64</span>) -&gt; <span class="tok-type">u64</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/eth-rlp/blob/main/writer.blood" rel="noopener">View writer.blood on GitHub</a></p></div></details><details class="module-row" data-search="budget_property_tests.blood test suite"><summary><span class="mod-file">budget_property_tests.blood</span><span class="mod-meta mod-hide-sm">556 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/eth-rlp/blob/main/budget_property_tests.blood" rel="noopener">View budget_property_tests.blood on GitHub</a></p></div></details><details class="module-row" data-search="header_tests.blood test suite"><summary><span class="mod-file">header_tests.blood</span><span class="mod-meta mod-hide-sm">351 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/eth-rlp/blob/main/header_tests.blood" rel="noopener">View header_tests.blood on GitHub</a></p></div></details><details class="module-row" data-search="reader_writer_tests.blood test suite"><summary><span class="mod-file">reader_writer_tests.blood</span><span class="mod-meta mod-hide-sm">660 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/eth-rlp/blob/main/reader_writer_tests.blood" rel="noopener">View reader_writer_tests.blood on GitHub</a></p></div></details>
+      </div>
+    </section>
+
+      
+        <section class="section" id="changelog">
+          <h2>Changelog</h2>
+          <div class="prose"><p>All notable changes to <code>eth_rlp</code> (<code>Blood-Libs/eth-rlp</code>) will be documented in this file.</p>
+<h2 id="chg-010---2026-12-31">[0.1.0] - 2026-12-31<a class="heading-anchor" href="#chg-010---2026-12-31" aria-label="Link to section">#</a></h2>
+<h3 id="chg-added">Added<a class="heading-anchor" href="#chg-added" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Canonical Primitives &amp; Big Integers (<code>header.blood</code>):</strong></li><li>Complete Ethereum Yellow Paper Appendix B prefix constants and <code>@derive(Copy, Eq, Show)</code> <code>RlpError</code> matching <code>alloy-rlp 0.3.17</code> (<code>Overflow</code>, <code>LeadingZero</code>, <code>InputTooShort</code>, <code>NonCanonicalSingleByte</code>, <code>NonCanonicalSize</code>, <code>UnexpectedLength</code>, <code>UnexpectedString</code>, <code>UnexpectedList</code>, <code>ListLengthMismatch</code>, <code>Custom</code>, <code>MaxDepthExceeded</code>, <code>BufferTooSmall</code>).</li><li><code>RlpHeader</code>, <code>decode_header</code> (all 5 canonical rules + overflow-safe bounds checks), <code>encode_header_into</code>, <code>header_length</code>, <code>length_of_length</code>, <code>payload_length_from_length</code>, <code>be_u64_len</code>, <code>@derive(Copy, Eq, Show)</code> <code>U128</code> and <code>U256</code>, and <code>encoded_len_*</code> helpers.</li><li><strong>Zero-Alloc Streaming Reader &amp; Validator (<code>reader.blood</code>):</strong></li><li><code>@derive(Copy)</code> <code>RlpReader</code> (<code>read_bool</code>, <code>read_u8..u64</code>, <code>read_u128</code>, <code>read_u256</code>, <code>read_bytes_view</code>, <code>read_fixed_20</code> / <code>read_fixed_20_view</code>, <code>read_fixed_32</code> / <code>read_fixed_32_view</code>, SIMD UTF-8 <code>read_str_view</code>, owned <code>read_str</code>, <code>enter_list</code>, <code>enter_list_iter</code>, <code>next_raw_item</code>, <code>skip_item</code>, <code>peek_header</code>, <code>is_empty</code>, <code>finish</code>, <code>expect_end</code>), <code>RlpRawItem</code>, <code>RlpListIter</code>, iterative zero-alloc <code>validate_rlp</code> / <code>validate_rlp_prefix</code>, and owned <code>RlpValue</code> DOM decoder.</li><li><strong>Zero-Alloc &amp; Growable Writers (<code>writer.blood</code>):</strong></li><li>Zero-allocation <code>SliceRlpWriter</code> (<code>mut [u8]</code>) and growable <code>RlpWriter</code> (<code>std.bytes.Bytes</code>) supporting all primitives, <code>U128</code>, <code>U256</code>, fixed 20/32-byte arrays, byte slices, UTF-8 strings, list headers, raw slices, and <code>RlpValue</code> trees, plus list payload-length helpers.</li><li><strong>Verification Suite (<code>header_tests.blood</code>, <code>reader_writer_tests.blood</code>, <code>budget_property_tests.blood</code>):</strong></li><li>51 BIR VM tests covering all official Yellow Paper Appendix B vectors, all non-canonical rejections and <code>alloy-rlp 0.3.17</code> error parity cases, Ethereum BlockHeader + EIP-1559 AccessList round-trips, <code>@budget(max_heap_allocs: 0)</code> zero-allocation proofs, <code>std.Tape</code> property tests, and zero-trap fuzzing.</li></ul></div>
+        </section>
+
+      <section class="section" id="related">
+        <h2>Related Packages</h2>
+        <p class="section-lead">Category: Data &amp; Serialization. Topics: blockchain, blood, blood-lang, ethereum, rlp, serialization, wasm32, zero-alloc, zero-unsafe.</p>
+        <div class="related-grid"><a class="pkg-card" href="../borsh-codec/"><div class="pkg-card-top"><span class="pkg-name">borsh-codec</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Borsh 1.0 canonical binary serialization codec: zero-alloc BorshReader/SliceBorshWriter, U128/I128, strict NaN/bool/ZST/order checks, dynamic BorshType schema &amp; 100% borsh 1.9.0 parity</p></a><a class="pkg-card" href="../eth-ssz/"><div class="pkg-card-top"><span class="pkg-name">eth-ssz</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Ethereum Consensus Simple Serialize (SSZ) wire codec &amp; SHA-256 Merkleizer: streaming O(log N) stack MerkleHasher, precomputed ZERO_HASHES[0..63], Bitvector/Bitlist, @budget(max_heap_allocs: 0) &amp; ssz_rs 0.9.0 parity</p></a><a class="pkg-card" href="../ron/"><div class="pkg-card-top"><span class="pkg-name">ron</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Rusty Object Notation (RON) parser, 128-bit AST, extensions, compact/pretty serializer, and JSON bridge</p></a><a class="pkg-card" href="../postcard/"><div class="pkg-card-top"><span class="pkg-name">postcard</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Postcard binary wire format, ZigZag LEB128 varints, SWAR COBS framing, CRC32/CRC32C, and postcard-schema v2/v3</p></a><a class="pkg-card" href="../avro/"><div class="pkg-card-top"><span class="pkg-name">avro</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Apache Avro 1.11 schema arena, binary/JSON datum codec, schema resolution, Rabin 64-bit fingerprint, and OCF reader/writer</p></a><a class="pkg-card" href="../ion/"><div class="pkg-card-top"><span class="pkg-name">ion</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Amazon Ion 1.0 text &amp; binary serialization format (symbol tables, annotations, typed nulls, timestamps, decimals, transcoding)</p></a></div>
+        <nav class="pager" aria-label="Adjacent packages"><a href="../scale-codec/"><span class="pager-dir">Previous package</span><span class="pager-name">scale-codec</span></a><a class="next" href="../bip39-mnemonic/"><span class="pager-dir">Next package</span><span class="pager-name">bip39-mnemonic</span></a></nav>
+      </section>
+    </div>
+    
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Blood-Libs</strong>: pure Blood (<span class="mono">caps: []</span>, 0 unsafe, freestanding <span class="mono">wasm32-unknown-unknown</span>) libraries.
+        <br>Updated 2027-01-01. Package license: Apache-2.0.
+      </div>
+      <div class="footer-links">
+        <a href="../">Catalog</a>
+        <a href="../benchmarks/" >Benchmarks</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="https://github.com/Blood-Libs" rel="noopener">GitHub Org</a>
+      </div>
+    </div>
+  </footer>
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# eth-rlp (Blood-Libs)
+
+> Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Ethereum Yellow Paper Appendix B RLP binary codec: strict canonical headers, U128/U256, zero-alloc RlpReader/SliceRlpWriter/validate_rlp, RlpValue DOM & 100% alloy-rlp 0.3.17 parity
+
+- Version: v0.1.0
+- Package name: eth_rlp
+- Install: `blood pkg add github:Blood-Libs/eth-rlp@v0.1.0 --name eth_rlp`
+- License: Apache-2.0
+- Purity: caps: [], 0 unsafe, freestanding wasm32-unknown-unknown
+- Category: Data & Serialization
+- Repository: https://github.com/Blood-Libs/eth-rlp
+- Docs: https://blood-libs.github.io/eth-rlp/
+- Benchmarks: https://blood-libs.github.io/benchmarks/
+
+## Benchmark Summary (vs Rust 1.101, Ryzen 9 9950X3D)
+- Native x86_64: Blood 0.544 ms vs Rust 0.528 ms (0.97x Rust/Blood)
+- WASM32: Blood 0.627 ms vs Rust 0.839 ms
+- Native ELF: Blood 209.0 KiB vs Rust 338.4 KiB (-38%)
+- Peak RSS: Blood 1864 KiB vs Rust 2144 KiB (-13%)
+
+## Modules (3 source files, 3555 LOC, 23 pub fn)
+- `header.blood` (603 LOC, 18 pub fn, 20 pub types)
+- `reader.blood` (832 LOC, 2 pub fn, 4 pub types)
+- `writer.blood` (553 LOC, 3 pub fn, 2 pub types)
